@@ -1,0 +1,332 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum UserRole {
+  ADMIN
+  EXECUTIVE
+  PROGRAM_MANAGER
+  DATA_ENTRY
+}
+
+enum SchemeStatus {
+  PLANNING
+  ONGOING
+  DELAYED
+  COMPLETED
+  ON_HOLD
+}
+
+enum MilestoneStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+  DELAYED
+}
+
+enum PriorityLevel {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum ActivityStatus {
+  OPEN
+  IN_PROGRESS
+  BLOCKED
+  RESOLVED
+}
+
+enum ApprovalType {
+  PC1
+  REVISED_PC1
+  ADMINISTRATIVE_APPROVAL
+  TECHNICAL_SANCTION
+  PDWP
+  DDWP
+  CDWP
+  NOC
+  OTHER
+}
+
+enum ApprovalStatus {
+  PENDING_SUBMISSION
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  RETURNED
+  REJECTED
+}
+
+enum ProcurementType {
+  GOODS
+  WORKS
+  CONSULTANCY
+  SERVICES
+}
+
+enum ProcurementMethod {
+  PPRA_OPEN
+  EPADS
+  LIMITED_TENDER
+  DIRECT_CONTRACT
+  OTHER
+}
+
+enum ProcurementStatus {
+  PLANNED
+  TENDER_FLOATED
+  BID_EVALUATION
+  AWARDED
+  IN_DELIVERY
+  COMPLETED
+  CANCELLED
+}
+
+enum DocumentType {
+  PC1
+  SANCTION_ORDER
+  FINANCIAL_REPORT
+  PROGRESS_REPORT
+  TENDER_DOCUMENT
+  CONTRACT_AWARD
+  SITE_PHOTO
+  MEETING_MINUTES
+  OTHER
+}
+
+// Prepared for Phase 6 (AI PDF Extraction — kept NONE in manual phases)
+enum ExtractionStatus {
+  NONE
+  PENDING
+  REVIEW_NEEDED
+  APPLIED
+  FAILED
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+}
+
+// ============================================================================
+// MODELS
+// ============================================================================
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         UserRole @default(DATA_ENTRY)
+  wing         String?
+  designation  String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  financialEntries FinancialEntry[]
+  documents        Document[]
+  auditLogs        AuditLog[]
+
+  @@index([role])
+  @@index([isActive])
+}
+
+model Scheme {
+  id              String       @id @default(cuid())
+  code            String       @unique
+  title           String
+  category        String
+  wing            String?
+  district        String?
+  focalPerson     String?
+  focalContact    String?
+  approvedCost    Decimal      @db.Decimal(18, 2)
+  startDate       DateTime?
+  targetEndDate   DateTime?
+  status          SchemeStatus @default(PLANNING)
+  description     String?
+  isArchived      Boolean      @default(false)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  financialEntries  FinancialEntry[]
+  milestones        PhysicalMilestone[]
+  pendingActivities PendingActivity[]
+  approvals         ApprovalRecord[]
+  procurements      ProcurementItem[]
+  documents         Document[]
+
+  @@index([status])
+  @@index([category])
+  @@index([isArchived])
+}
+
+model FinancialEntry {
+  id                String   @id @default(cuid())
+  schemeId          String
+  fiscalYear        String   // e.g., "FY 2025-26" (July-June)
+  periodLabel       String   // e.g., "Q1", "Q2", "Annual Release"
+  allocationAmount  Decimal  @default(0) @db.Decimal(18, 2)
+  releasedAmount    Decimal  @default(0) @db.Decimal(18, 2)
+  expenditureAmount Decimal  @default(0) @db.Decimal(18, 2)
+  liabilityAmount   Decimal  @default(0) @db.Decimal(18, 2)
+  entryDate         DateTime @default(now())
+  remarks           String?
+  createdById       String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  scheme    Scheme @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+  createdBy User?  @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([schemeId])
+  @@index([fiscalYear])
+}
+
+model PhysicalMilestone {
+  id            String          @id @default(cuid())
+  schemeId      String
+  title         String
+  description   String?
+  weightPct     Decimal         @default(0) @db.Decimal(5, 2)
+  targetPct     Decimal         @default(100) @db.Decimal(5, 2)
+  achievedPct   Decimal         @default(0) @db.Decimal(5, 2)
+  status        MilestoneStatus @default(NOT_STARTED)
+  dueDate       DateTime?
+  completedDate DateTime?
+  remarks       String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  scheme Scheme @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+
+  @@index([schemeId])
+  @@index([status])
+}
+
+model PendingActivity {
+  id            String         @id @default(cuid())
+  schemeId      String
+  title         String
+  description   String?
+  assignedTo    String?
+  wing          String?
+  priority      PriorityLevel  @default(MEDIUM)
+  dueDate       DateTime?
+  status        ActivityStatus @default(OPEN)
+  blockerReason String?
+  resolvedAt    DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  scheme Scheme @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+
+  @@index([schemeId])
+  @@index([status])
+  @@index([priority])
+  @@index([dueDate])
+}
+
+model ApprovalRecord {
+  id            String         @id @default(cuid())
+  schemeId      String
+  approvalType  ApprovalType
+  title         String
+  forumName     String?
+  referenceNo   String?
+  submittedDate DateTime?
+  approvedDate  DateTime?
+  status        ApprovalStatus @default(PENDING_SUBMISSION)
+  remarks       String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  scheme    Scheme     @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+  documents Document[]
+
+  @@index([schemeId])
+  @@index([status])
+  @@index([approvalType])
+}
+
+model ProcurementItem {
+  id              String            @id @default(cuid())
+  schemeId        String
+  packageName     String
+  procurementType ProcurementType
+  method          ProcurementMethod @default(EPADS)
+  estimatedCost   Decimal?          @db.Decimal(18, 2)
+  contractAmount  Decimal?          @db.Decimal(18, 2)
+  vendorName      String?
+  tenderDate      DateTime?
+  contractDate    DateTime?
+  status          ProcurementStatus @default(PLANNED)
+  remarks         String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  scheme    Scheme     @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+  documents Document[]
+
+  @@index([schemeId])
+  @@index([status])
+}
+
+model Document {
+  id               String           @id @default(cuid())
+  schemeId         String
+  approvalId       String?
+  procurementId    String?
+  title            String
+  docType          DocumentType     @default(OTHER)
+  fiscalYear       String?
+  fileName         String
+  mimeType         String
+  fileSize         Int
+  storageKey       String           @unique
+  notes            String?
+  extractionStatus ExtractionStatus @default(NONE)
+  extractedPayload Json?
+  uploadedById     String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  scheme      Scheme           @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+  approval    ApprovalRecord?  @relation(fields: [approvalId], references: [id], onDelete: SetNull)
+  procurement ProcurementItem? @relation(fields: [procurementId], references: [id], onDelete: SetNull)
+  uploadedBy  User?            @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([schemeId])
+  @@index([docType])
+  @@index([extractionStatus])
+}
+
+model AuditLog {
+  id         String      @id @default(cuid())
+  userId     String?
+  entityType String
+  entityId   String
+  action     AuditAction
+  summary    String?
+  changes    Json?
+  createdAt  DateTime    @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([userId])
+  @@index([createdAt])
+}
