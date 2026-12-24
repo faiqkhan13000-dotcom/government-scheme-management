@@ -12,11 +12,18 @@ import {
   ProcurementStatus,
 } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { randomBytes } from "node:crypto";
 
 const prisma = new PrismaClient();
 
+function createFixturePasswordHash() {
+  return bcrypt.hash(randomBytes(32).toString("base64url"), 10);
+}
+
 async function main() {
-  const defaultPasswordHash = await bcrypt.hash("Admin@123", 10);
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("Sample schemes and users are for development only.");
+  }
 
   const adminUser = await prisma.user.upsert({
     where: { email: "admin@epd.gov.pk" },
@@ -24,7 +31,7 @@ async function main() {
     create: {
       name: "System Administrator",
       email: "admin@epd.gov.pk",
-      passwordHash: defaultPasswordHash,
+      passwordHash: await createFixturePasswordHash(),
       role: UserRole.ADMIN,
       wing: "IT & MIS Wing",
       designation: "Deputy Director (IT)",
@@ -38,7 +45,7 @@ async function main() {
     create: {
       name: "Director General (EPA)",
       email: "dg@epd.gov.pk",
-      passwordHash: defaultPasswordHash,
+      passwordHash: await createFixturePasswordHash(),
       role: UserRole.EXECUTIVE,
       wing: "Directorate General",
       designation: "Director General",
@@ -52,7 +59,7 @@ async function main() {
     create: {
       name: "Project Director (Development)",
       email: "pd@epd.gov.pk",
-      passwordHash: defaultPasswordHash,
+      passwordHash: await createFixturePasswordHash(),
       role: UserRole.PROGRAM_MANAGER,
       wing: "Planning & Development Wing",
       designation: "Project Director",
@@ -66,7 +73,7 @@ async function main() {
     create: {
       name: "M&E Officer",
       email: "me.officer@epd.gov.pk",
-      passwordHash: defaultPasswordHash,
+      passwordHash: await createFixturePasswordHash(),
       role: UserRole.DATA_ENTRY,
       wing: "Monitoring & Evaluation Cell",
       designation: "Assistant Director (M&E)",

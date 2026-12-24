@@ -1,0 +1,38 @@
+import { SchemeStatus, TaskStatus } from "@prisma/client";
+import { z } from "zod";
+
+const date = z.union([z.literal(""), z.iso.date()]).transform(
+  (value) => value ? new Date(`${value}T00:00:00.000Z`) : null
+);
+
+function optionalText(max: number) {
+  return z.string().trim().max(max).transform((value) => value || null);
+}
+
+export const schemeInput = z.object({
+  code: z.string().trim().min(1).max(50),
+  title: z.string().trim().min(1).max(255),
+  category: z.string().trim().min(1).max(120),
+  wing: optionalText(120),
+  district: optionalText(120),
+  focalPerson: optionalText(120),
+  focalContact: optionalText(120),
+  approvedCost: z.string().trim().regex(/^\d{1,16}(\.\d{1,2})?$/),
+  startDate: date,
+  targetEndDate: date,
+  status: z.enum(SchemeStatus),
+  description: optionalText(5000),
+}).refine(
+  ({ startDate, targetEndDate }) => !startDate || !targetEndDate || startDate <= targetEndDate,
+  { error: "The target end date must be on or after the start date." }
+);
+
+export const taskInput = z.object({
+  title: z.string().trim().min(1).max(255),
+  description: optionalText(5000),
+  status: z.enum(TaskStatus),
+  dueDate: date,
+  assigneeId: optionalText(100),
+});
+
+export const taskFilters = ["ALL", TaskStatus.OK, TaskStatus.PENDING] as const;

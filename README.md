@@ -1,36 +1,44 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Government Schemes Monitoring System
 
-## Getting Started
+The dashboard shows active and archived development schemes, scheme details, and associated tasks. The project uses Next.js 15, TypeScript, Tailwind CSS, shadcn/ui, PostgreSQL, and Prisma 6.
 
-First, run the development server:
+## Local setup
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+1. Use Node.js 22, as specified in `.nvmrc`, and run `npm ci`.
+2. If `.env` does not already exist, copy `.env.example` to `.env`. Set `DATABASE_URL` to the PostgreSQL database for this checkout. Keep local credentials out of source control.
+3. Run `npm run db:generate`. For an existing database, run `npm run db:status` to inspect its migration history. For a new, empty development database, run `npm run db:deploy` to apply the committed migrations. Run `npm run db:seed` only if you want sample schemes and users. New sample users receive randomly generated passwords that are neither recorded in source nor displayed.
+4. Run `npm run dev` and open `http://localhost:3000`. `GET /api/health` returns HTTP 200 when the application can read the scheme table and HTTP 503 when it cannot.
+
+## Sign-in and permissions
+
+An operator must enable local sign-in on an existing active account after the scheme management migration. The command reads a new password through standard input and revokes previous sessions for that account. It does not create a user or change their role. For example, in zsh, with the sample administrator account in a development database:
+
+```zsh
+read -rs 'account_password?New administrator password: '
+printf '\n'
+printf '%s' "$account_password" | npm run account:enable -- admin@epd.gov.pk
+unset account_password
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Use a unique password of at least 15 characters and at most 72 UTF-8 bytes. Existing password hashes remain intact until an operator enables that specific account. Production sign-in requires HTTPS.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Role | Scheme access |
+|---|---|
+| `ADMIN` | View, create, edit, and archive all schemes. Manage tasks and scheme assignments. |
+| `EXECUTIVE` | View all schemes and tasks. |
+| `PROGRAM_MANAGER` | View and edit assigned schemes and manage their tasks. |
+| `DATA_ENTRY` | View assigned schemes and tasks. |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The **ALL** filter includes both task statuses. Marking a task **OK** records its completion time. Returning it to **PENDING** clears the current completion time and records the status change in the audit log. The existing activity records are visible separately while the department reviews their classification.
 
-## Learn More
+## Scheme documents
 
-To learn more about Next.js, take a look at the following resources:
+Open a scheme and select **Documents**. Upload PDFs up to **20 MiB** under **PC-1**, **RFB**, **Letters**, or **Contract Agreements**. Older files with other types remain visible under **Other Documents**. Anyone with read access to the scheme can preview and download files and prior versions. Administrators and assigned program managers can upload and replace PDFs on active schemes. Administrators can delete a document, which removes access to every version and records the action in the audit log. Deleted PDFs are retained in private storage pending a department retention policy.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+`DOCUMENT_STORAGE_DIR` defaults to `./storage/documents`. The application creates it on first upload. For deployments, configure a persistent directory owned by the app's service account with mode `0700`, outside all web-served directories. Multiple app instances must share the same private volume. Back up that volume along with PostgreSQL. If a trusted reverse proxy rewrites the incoming scheme or host, set `DOCUMENT_APP_ORIGIN` to the public origin such as `https://schemes.example.gov`. Allow enough request body capacity for a 20 MiB PDF.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Checks and database commands
 
-## Deploy on Vercel
+Run `npm run db:validate`, `npm run lint`, `npm run typecheck`, and `npm run build`. CI generates Prisma Client and runs those checks with a placeholder database URL. The build uses the existing Geist fonts via `next/font/google` and needs access to Google's font endpoints when the fonts are uncached.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Use `npm run db:migrate` to author migrations on a development database. Use `npm run db:deploy` to apply reviewed, committed migrations in a release. Follow the [migration plan](docs/phase-1-migration-plan.md) before changing an existing database. Provision at least one authorized administrator before cutting over to the signed-in dashboard.

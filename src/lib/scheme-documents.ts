@@ -1,0 +1,155 @@
+import { Prisma, type DocumentType } from "@prisma/client";
+import { Readable } from "node:stream";
+import { documentCategories } from "@/lib/document-categories";
+import { DocumentError, fileDisposition, hasPdfSignature, parseByteRange, privateHeaders, readUploadedPdf, requireSameOrigin } from "@/lib/document-http";
+import { openStoredPdf, storePdf } from "@/lib/document-storage";
+import { getPrisma } from "@/lib/prisma";
+import { canEditVisibleScheme, canManagePortfolio, visibleSchemes } from "@/lib/scheme-access";
+import { getCurrentUser } from "@/lib/session";
+
+type Actor = NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>;
+
+async function authenticate() {
+  const user = await getCurrentUser();
+  if (!user) throw new DocumentError(401, "Sign in to access scheme documents.");
+  return user;
+}
+
+async function requireActiveScheme(db: Prisma.TransactionClient, user: Actor, schemeId: string) {
+  const scheme = await db.scheme.findFirst({ where: { id: schemeId, ...visibleSchemes(user) }, select: { isArchived: true } });
+  if (!scheme) throw new DocumentError(404, "Scheme not found.");
+  if (scheme.isArchived) throw new DocumentError(409, "Archived schemes are read-only.");
+}
+
+async function lockScheme(tx: Prisma.TransactionClient, user: Actor, schemeId: string) {
+  await tx.$queryRaw`SELECT "id" FROM "Scheme" WHERE "id" = ${schemeId} FOR UPDATE`;
+  await requireActiveScheme(tx, user, schemeId);
+}
+
+export async function uploadSchemePdf(request: Request, schemeId: string, documentId?: string) {
+  const user = await authenticate();
+  requireSameOrigin(request);
+  if (!canEditVisibleScheme(user)) throw new DocumentError(403, "You cannot upload scheme documents.");
+
+  const db = getPrisma();
+  await requireActiveScheme(db, user, schemeId);
+  const category = new URL(request.url).searchParams.get("category");
+  if (!documentId && (!category || !Object.hasOwn(documentCategories, category))) {
+    throw new DocumentError(400, `Choose a document type: ${Object.values(documentCategories).join(", ")}.`);
+  }
+  if (documentId && !(await db.document.findFirst({ where: { id: documentId, schemeId, deletedAt: null }, select: { id: true } }))) {
+    throw new DocumentError(404, "Document not found.");
+  }
+
+  const { fileName, bytes } = await readUploadedPdf(request);
+  const stored = await storePdf(bytes);
+  const metadata = { fileName, mimeType: "application/pdf", fileSize: bytes.length, storageKey: stored.key, uploadedById: user.id };
+  try {
+    const result = await db.$transaction(async (tx) => {
+      await lockScheme(tx, user, schemeId);
+      let id: string;
+      let version = 1;
+
+      if (documentId) {
+        const existing = await tx.document.findFirst({
+          where: { id: documentId, schemeId, deletedAt: null },
+          select: { id: true, versions: { orderBy: { number: "desc" }, take: 1, select: { number: true } } },
+        });
+        if (!existing) throw new DocumentError(404, "Document not found.");
+        id = existing.id;
+        version = (existing.versions[0]?.number ?? 1) + 1;
+        await tx.documentVersion.create({ data: { documentId: id, number: version, ...metadata } });
+      } else {
+        const document = await tx.document.create({
+          data: { schemeId, title: fileName, docType: category as DocumentType, ...metadata },
+          select: { id: true },
+        });
+        id = document.id;
+      }
+
+      await tx.auditLog.create({ data: {
+        userId: user.id, entityType: "Document", entityId: id, action: documentId ? "UPDATE" : "CREATE",
+        summary: documentId ? "Document version uploaded" : "Document uploaded", changes: { schemeId, version },
+      } });
+      return { id, version };
+    });
+    return Response.json(result, { status: 201, headers: privateHeaders });
+  } catch (error) {
+    // With an unknown commit outcome, keep the private file so a successful commit cannot lose its bytes.
+    if (error instanceof DocumentError) await stored.discard().catch(() => console.error("Unattached document could not be cleaned up."));
+    throw error;
+  }
+}
+
+export async function deleteSchemeDocument(request: Request, schemeId: string, id: string) {
+  const user = await authenticate();
+  requireSameOrigin(request);
+  if (!canManagePortfolio(user)) throw new DocumentError(403, "Only administrators can delete scheme documents.");
+
+  await getPrisma().$transaction(async (tx) => {
+    await lockScheme(tx, user, schemeId);
+    const removed = await tx.document.updateMany({ where: { id, schemeId, deletedAt: null }, data: { deletedAt: new Date() } });
+    if (!removed.count) throw new DocumentError(404, "Document not found.");
+    await tx.auditLog.create({ data: {
+      userId: user.id, entityType: "Document", entityId: id, action: "DELETE",
+      summary: "Document and its versions removed from scheme access", changes: { schemeId },
+    } });
+  });
+  return new Response(null, { status: 204, headers: privateHeaders });
+}
+
+export async function serveSchemePdf(request: Request, schemeId: string, id: string) {
+  const user = await authenticate();
+  const query = new URL(request.url).searchParams;
+  const version = query.get("version");
+  if (version !== null && (!/^[1-9]\d{0,9}$/.test(version) || Number(version) > 2147483647)) {
+    throw new DocumentError(404, "Document version not found.");
+  }
+
+  const fields = { fileName: true, fileSize: true, mimeType: true, storageKey: true } as const;
+  const document = await getPrisma().document.findFirst({
+    where: { id, schemeId, deletedAt: null, scheme: visibleSchemes(user) },
+    select: {
+      ...fields,
+      versions: { where: version === null ? undefined : { number: Number(version) }, orderBy: { number: "desc" }, take: 1, select: fields },
+    },
+  });
+  const file = version === "1" ? document : document?.versions[0] ?? (version === null ? document : null);
+  if (!file || file.mimeType !== "application/pdf") throw new DocumentError(404, "PDF not found.");
+  const handle = await openStoredPdf(file.storageKey);
+  if (!handle) throw new DocumentError(404, "PDF not found.");
+
+  let streaming = false;
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.size !== file.fileSize || info.size === 0) throw new DocumentError(404, "PDF not found.");
+    const signature = Buffer.alloc(10);
+    const header = await handle.read(signature, 0, signature.length, 0);
+    if (!hasPdfSignature(signature.subarray(0, header.bytesRead))) throw new DocumentError(404, "PDF not found.");
+    const size = info.size;
+    const headers = new Headers({
+      ...privateHeaders,
+      "Content-Type": "application/pdf",
+      "Content-Disposition": fileDisposition(file.fileName, query.get("download") === "1"),
+      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+      "Accept-Ranges": "bytes",
+    });
+    const range = parseByteRange(request.headers.get("range"), size);
+    if (range === false) {
+      headers.set("Content-Range", `bytes */${size}`);
+      return new Response(null, { status: 416, headers });
+    }
+    const start = range?.start ?? 0;
+    const end = range?.end ?? size - 1;
+    headers.set("Content-Length", String(end - start + 1));
+    if (range) headers.set("Content-Range", `bytes ${start}-${end}/${size}`);
+    if (request.method === "HEAD") return new Response(null, { status: range ? 206 : 200, headers });
+
+    const stream = handle.createReadStream({ start, end, autoClose: true });
+    const response = new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>, { status: range ? 206 : 200, headers });
+    streaming = true;
+    return response;
+  } finally {
+    if (!streaming) await handle.close();
+  }
+}

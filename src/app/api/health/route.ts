@@ -1,26 +1,26 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { getPrisma } from "@/lib/prisma";
+
+export const dynamic = "force-dynamic";
+
+const headers = { "Cache-Control": "no-store" };
 
 export async function GET() {
   try {
-    await prisma.$queryRaw`SELECT 1`;
-    const schemeCount = await prisma.scheme.count();
+    await getPrisma().scheme.findFirst({ select: { id: true } });
 
-    return NextResponse.json({
-      status: "ok",
-      database: "connected",
-      schemes: schemeCount,
-      timestamp: new Date().toISOString(),
-    });
-  } catch (error) {
-    console.error("Health check failed:", error);
+    return NextResponse.json(
+      { status: "ok", database: "connected", timestamp: new Date().toISOString() },
+      { headers }
+    );
+  } catch {
+    console.error("Health check could not read the scheme table.");
     return NextResponse.json(
       {
         status: "error",
-        database: "disconnected",
-        message: "Failed to connect to PostgreSQL",
+        database: "unavailable",
       },
-      { status: 500 }
+      { status: 503, headers }
     );
   }
 }
