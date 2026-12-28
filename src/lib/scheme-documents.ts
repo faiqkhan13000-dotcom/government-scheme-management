@@ -121,12 +121,20 @@ export async function serveSchemePdf(request: Request, schemeId: string, id: str
 
   let streaming = false;
   try {
-    const info = await handle.stat();
-    if (!info.isFile() || info.size !== file.fileSize || info.size === 0) throw new DocumentError(404, "PDF not found.");
-    const signature = Buffer.alloc(10);
-    const header = await handle.read(signature, 0, signature.length, 0);
-    if (!hasPdfSignature(signature.subarray(0, header.bytesRead))) throw new DocumentError(404, "PDF not found.");
-    const size = info.size;
+    let size: number;
+    let signature: Uint8Array;
+    if (handle instanceof Uint8Array) {
+      size = handle.length;
+      signature = handle.subarray(0, 10);
+    } else {
+      const info = await handle.stat();
+      if (!info.isFile()) throw new DocumentError(404, "PDF not found.");
+      size = info.size;
+      const buffer = Buffer.alloc(10);
+      const header = await handle.read(buffer, 0, buffer.length, 0);
+      signature = buffer.subarray(0, header.bytesRead);
+    }
+    if (size !== file.fileSize || !hasPdfSignature(Buffer.from(signature))) throw new DocumentError(404, "PDF not found.");
     const headers = new Headers({
       ...privateHeaders,
       "Content-Type": "application/pdf",
@@ -145,11 +153,12 @@ export async function serveSchemePdf(request: Request, schemeId: string, id: str
     if (range) headers.set("Content-Range", `bytes ${start}-${end}/${size}`);
     if (request.method === "HEAD") return new Response(null, { status: range ? 206 : 200, headers });
 
+    if (handle instanceof Uint8Array) return new Response(handle.slice(start, end + 1), { status: range ? 206 : 200, headers });
     const stream = handle.createReadStream({ start, end, autoClose: true });
     const response = new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>, { status: range ? 206 : 200, headers });
     streaming = true;
     return response;
   } finally {
-    if (!streaming) await handle.close();
+    if (!streaming && !(handle instanceof Uint8Array)) await handle.close();
   }
 }

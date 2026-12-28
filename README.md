@@ -9,6 +9,17 @@ The dashboard shows active and archived development schemes, scheme details, and
 3. Run `npm run db:generate`. For an existing database, run `npm run db:status` to inspect its migration history. For a new, empty development database, run `npm run db:deploy` to apply the committed migrations. Run `npm run db:seed` only if you want sample schemes and users. New sample users receive randomly generated passwords that are neither recorded in source nor displayed.
 4. Run `npm run dev` and open `http://localhost:3000`. `GET /api/health` returns HTTP 200 when the application can read the scheme table and HTTP 503 when it cannot.
 
+## Vercel and Supabase
+
+Use Node 22 and a dedicated production Supabase project. Copy `.env.production.example` to `.env.production` if missing. Keep this file private. Use a clean release shell because exported variables override the file.
+
+1. In Supabase **Connect**, copy the shared transaction pooler URI (6543) for `DATABASE_URL` and the session pooler URI (5432) for `DIRECT_URL`. Use the same project and percent-encode the database password. Include the query parameters shown in the template. Prisma runs through the backend. The migration enables row-level security for all application tables, so use the table owner for these connections.
+2. Create a **private** bucket named `scheme-documents` with PDF uploads enabled. Set `SUPABASE_URL` to the project URL and `SUPABASE_SECRET_KEY` to a server secret from Settings → API Keys. Existing local PDFs need to be copied to the private bucket with their original keys before switching storage.
+3. Run `npm run db:production:status`. Pending migrations are expected on a fresh project. Review existing data and migration history before applying changes. Run `npm run db:production:deploy`, then `npm run db:production:check`. These scripts use the session pooler for migrations and the transaction pooler for the read check. A new database requires provisioning an authorized administrator before sign-in. Keep demo seed data in development.
+4. In Vercel → Project → Settings → Environment Variables, set the four server variables above the release-only section of the template for **Production**. Keep `DIRECT_URL` on the release machine. Give previews their own test project. Deploy with the default Next.js build. Verify `/api/health` returns 200 and test a PDF upload and download after signing in.
+
+Vercel builds cap PDF uploads at 4 MiB to fit the [default function request limit](https://vercel.com/docs/functions/limitations). Other builds support 20 MiB. The private disk setup below applies to installations without Supabase Storage.
+
 ## Sign-in and permissions
 
 An operator must enable local sign-in on an existing active account after the scheme management migration. The command reads a new password through standard input and revokes previous sessions for that account. It does not create a user or change their role. For example, in zsh, with the sample administrator account in a development database:

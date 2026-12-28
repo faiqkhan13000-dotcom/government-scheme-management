@@ -1,7 +1,7 @@
 import { Badge } from "@/components/ui/badge";
 import { Download, Eye, FileText, History, Replace, Trash2, Upload } from "lucide-react";
 import { FormDialog } from "@/components/form-dialog";
-import { documentCategories } from "@/lib/document-categories";
+import { documentCategories, maxDocumentMiB } from "@/lib/document-categories";
 import { getPrisma } from "@/lib/prisma";
 import { DocumentForm } from "./document-form";
 
@@ -53,7 +53,7 @@ export async function DocumentSection({ schemeId, canEdit, canDelete }: { scheme
     <section id="documents" aria-label="Documents" className="panel">
       <div className="section-head">
         <h2>Documents</h2>
-        {canEdit && <FormDialog title="Upload document" variant="default" icon={<Upload />} description="Upload a PDF of up to 20 MiB to this scheme.">
+        {canEdit && <FormDialog title="Upload document" variant="default" icon={<Upload />} description={`Upload a PDF of up to ${maxDocumentMiB} MiB to this scheme.`}>
           <DocumentForm url={url} operation="upload" />
         </FormDialog>}
       </div>

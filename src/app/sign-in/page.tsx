@@ -1,16 +1,29 @@
 import { LockKeyhole, Mail } from "lucide-react";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { FormField } from "@/components/form-field";
 import { FieldError, ManagementForm } from "@/components/management-form";
 import { Input } from "@/components/ui/input";
+import { DatabaseConfigError } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/session";
 import { signIn } from "./actions";
 import { PasswordInput } from "./password-input";
 
+export const dynamic = "force-dynamic";
 export const metadata = { title: "Sign in" };
 
 export default async function SignInPage() {
-  if (await getCurrentUser()) redirect("/");
+  let user = null;
+  try {
+    user = await getCurrentUser();
+  } catch (error) {
+    unstable_rethrow(error);
+    console.error(
+      error instanceof DatabaseConfigError
+        ? error.message
+        : "Unable to verify session due to a database error."
+    );
+  }
+  if (user) redirect("/");
 
   return (
     <main className="grid min-h-dvh place-items-center bg-[#eef4f1] px-4 py-7 sm:px-7">

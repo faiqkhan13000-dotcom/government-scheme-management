@@ -1,4 +1,4 @@
-import { maxDocumentBytes } from "@/lib/document-categories";
+import { maxDocumentBytes, maxDocumentMiB } from "@/lib/document-categories";
 
 export class DocumentError extends Error {
   constructor(readonly status: number, message: string) {
@@ -52,7 +52,7 @@ export async function readUploadedPdf(request: Request) {
   const fileName = safeFilename(request.headers.get("x-document-filename"));
   const declaredLength = request.headers.get("content-length");
   if (declaredLength && Number(declaredLength) > maxDocumentBytes) {
-    throw new DocumentError(413, "The PDF must be 20 MiB or smaller.");
+    throw new DocumentError(413, `The PDF must be ${maxDocumentMiB} MiB or smaller.`);
   }
   if (!request.body) throw new DocumentError(400, "Select a PDF to upload.");
 
@@ -66,7 +66,7 @@ export async function readUploadedPdf(request: Request) {
       size += chunk.value.byteLength;
       if (size > maxDocumentBytes) {
         void reader.cancel().catch(() => undefined);
-        throw new DocumentError(413, "The PDF must be 20 MiB or smaller.");
+        throw new DocumentError(413, `The PDF must be ${maxDocumentMiB} MiB or smaller.`);
       }
       chunks.push(chunk.value);
     }

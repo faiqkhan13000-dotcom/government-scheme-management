@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
-import { getPrisma } from "@/lib/prisma";
+import { DatabaseConfigError, getPrisma } from "@/lib/prisma";
 
 const cookieName = "gov_schemes_session";
 const sessionSeconds = 8 * 60 * 60;
@@ -60,6 +60,16 @@ export async function createSession(userId: string, startedAt: Date) {
 export async function clearSession() {
   const jar = await cookies();
   const token = jar.get(cookieName)?.value;
-  if (token) await getPrisma().authSession.deleteMany({ where: { tokenHash: hashToken(token) } });
+  if (token) {
+    try {
+      await getPrisma().authSession.deleteMany({ where: { tokenHash: hashToken(token) } });
+    } catch (error) {
+      if (error instanceof DatabaseConfigError) {
+        console.error(error.message);
+      } else {
+        throw error;
+      }
+    }
+  }
   jar.delete(cookieName);
 }

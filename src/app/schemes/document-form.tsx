@@ -6,7 +6,7 @@ import { FormField, selectClassName } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { useFormComplete } from "@/components/form-dialog";
 import { CloudUpload, LoaderCircle } from "lucide-react";
-import { documentCategories, maxDocumentBytes } from "@/lib/document-categories";
+import { documentCategories, maxDocumentBytes, maxDocumentMiB } from "@/lib/document-categories";
 
 export function DocumentForm({ url, operation }: { url: string; operation: "upload" | "replace" | "delete" }) {
   const router = useRouter();
@@ -30,7 +30,7 @@ export function DocumentForm({ url, operation }: { url: string; operation: "uplo
     if (!deleting) {
       const file = values.get("pdf");
       if (!(file instanceof File) || file.size === 0) { setError("Select a PDF to upload."); return; }
-      if (file.size > maxDocumentBytes) { setError("The PDF must be 20 MiB or smaller."); return; }
+      if (file.size > maxDocumentBytes) { setError(`The PDF must be ${maxDocumentMiB} MiB or smaller.`); return; }
       if ((file.type && file.type !== "application/pdf") || !/\.pdf$/i.test(file.name)) {
         setError("Select a PDF file."); return;
       }
@@ -74,7 +74,7 @@ export function DocumentForm({ url, operation }: { url: string; operation: "uplo
       ) : <label className="flex min-w-0 cursor-pointer flex-col items-center gap-2 rounded-xl border border-dashed border-primary/50 bg-accent/50 p-6 text-center focus-within:ring-2 focus-within:ring-primary hover:bg-accent">
         <CloudUpload className="text-primary" />
         <span className="max-w-full font-medium wrap-anywhere">{fileName || "Choose a PDF file"}</span>
-        <span className="text-xs text-muted-foreground">PDF only · 20 MiB maximum</span>
+        <span className="text-xs text-muted-foreground">PDF only · {maxDocumentMiB} MiB maximum</span>
         <input type="file" className="sr-only" name="pdf" aria-label="PDF file" accept=".pdf,application/pdf" required
           onChange={(event) => { setError(""); setFileName(event.target.files?.[0]?.name ?? ""); }} />
       </label>}

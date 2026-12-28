@@ -4,8 +4,9 @@
   "private": true,
   "scripts": {
     "dev": "next dev --turbopack",
-    "build": "next build --turbopack",
+    "build": "prisma generate && next build --turbopack",
     "start": "next start",
+    "postinstall": "prisma generate",
     "lint": "eslint",
     "typecheck": "tsc --noEmit --incremental false",
     "db:generate": "prisma generate",
@@ -13,6 +14,9 @@
     "db:status": "prisma migrate status",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
+    "db:production:status": "node --env-file-if-exists=.env.production --import tsx prisma/production.ts status",
+    "db:production:deploy": "node --env-file-if-exists=.env.production --import tsx prisma/production.ts deploy",
+    "db:production:check": "node --env-file-if-exists=.env.production --import tsx prisma/production.ts check",
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
     "account:enable": "node --env-file-if-exists=.env --import tsx prisma/enable-account.ts"
