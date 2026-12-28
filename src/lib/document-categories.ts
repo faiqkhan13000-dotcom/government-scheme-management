@@ -7,5 +7,8 @@ export const documentCategories = {
   CONTRACT_AGREEMENT: "Contract Agreements",
 } as const satisfies Partial<Record<DocumentType, string>>;
 
-export const maxDocumentMiB = Number(process.env.NEXT_PUBLIC_PDF_LIMIT_MIB || 20);
-export const maxDocumentBytes = maxDocumentMiB * 1024 * 1024;
+export const maxDocumentMB = 20;
+export const maxDocumentBytes = maxDocumentMB * 1024 * 1024;
+// Keep PDF request bodies below the default Vercel function limit.
+export const directUploadThreshold = 4 * 1024 * 1024;
+export const documentSizeError = `The PDF exceeds the ${maxDocumentMB} MB limit. Choose a smaller PDF.`;

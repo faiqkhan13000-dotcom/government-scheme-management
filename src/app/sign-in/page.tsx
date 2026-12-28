@@ -9,7 +9,6 @@ import { signIn } from "./actions";
 import { PasswordInput } from "./password-input";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Sign in" };
 
 export default async function SignInPage() {
   let user = null;
@@ -29,9 +28,9 @@ export default async function SignInPage() {
     <main className="grid min-h-dvh place-items-center bg-[#eef4f1] px-4 py-7 sm:px-7">
       <div className="grid w-full max-w-[980px] overflow-hidden rounded-2xl border bg-white shadow-[0_14px_54px_#133c3012] md:min-h-[550px] md:grid-cols-2">
         <div className="login-scene flex flex-col justify-between gap-8 p-6 sm:p-10 md:p-11">
-          <p className="text-3xl font-bold tracking-tight text-[#103f32]">EPD</p>
+          <p className="text-3xl font-bold tracking-tight text-[#103f32]">SMS</p>
           <p className="max-w-sm text-2xl font-semibold leading-tight tracking-tight text-white sm:text-3xl md:text-4xl">
-            Government Schemes Monitoring System
+            Scheme Management System
           </p>
         </div>
         <section aria-labelledby="login-heading" className="mx-auto grid w-full max-w-[440px] content-center gap-7 px-6 py-8 sm:p-10">

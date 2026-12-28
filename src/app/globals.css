@@ -163,11 +163,12 @@
 @container (width >= 900px) {
   .scheme-table :is(th, td):first-child { @apply w-[28%] pl-6; }
   .scheme-table :is(th, td):nth-child(2) { @apply w-[16%] wrap-anywhere; }
-  .scheme-table :is(th, td):nth-child(3) { @apply w-[14%]; }
-  .scheme-table :is(th, td):nth-child(4) { @apply w-[13%] text-right; }
-  .scheme-table :is(th, td):nth-child(n+5) { @apply text-center; }
+  .scheme-table :is(th, td):nth-child(3) { @apply w-[15%] text-right; }
+  .scheme-table :is(th, td):nth-child(n+4) { @apply text-center; }
   .scheme-table :is(th, td):last-child { width: 34px; }
 }
+.scheme-table.with-delete td:last-child { padding-inline: 0; }
+.scheme-table.with-delete td:last-child button { position: relative; z-index: 1; pointer-events: auto; }
 .scheme-link { overflow-wrap: anywhere; }
 .scheme-link::after { content: ""; position: absolute; inset: 0; }
 .scheme-link:focus-visible::after { outline: 2px solid var(--ring); outline-offset: -2px; }
@@ -183,6 +184,8 @@
   .scheme-table tbody td { display: block; width: auto; text-align: left; padding: 0; }
   .scheme-table tbody tr td:first-child { grid-column: 1 / -1; padding-right: 22px; font-size: 15px; }
   .scheme-table td:last-child { position: absolute; right: 16px; top: 20px; pointer-events: none; }
+  .scheme-table.with-delete td:last-child { top: 12px; right: 8px; }
+  .scheme-table.with-delete tbody tr td:first-child { padding-right: 28px; }
   .scheme-table td[data-label] { min-width: 0; overflow-wrap: anywhere; }
   .scheme-table td[data-label]::before { display: block; content: attr(data-label); color: var(--muted-foreground); font-size: 12px; margin-bottom: 4px; }
 }

@@ -4,7 +4,7 @@ import { AuditAction, Prisma, TaskStatus } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getPrisma } from "@/lib/prisma";
-import { schemeInput, taskInput } from "@/lib/monitoring";
+import { schemeInput, taskInput, taskPageSize } from "@/lib/monitoring";
 import { canEditVisibleScheme, canManagePortfolio, eligibleAssignees, visibleSchemes } from "@/lib/scheme-access";
 import { requireCurrentUser } from "@/lib/session";
 
@@ -70,11 +70,57 @@ export async function archiveScheme(id: string, _state: string, form: FormData) 
   redirect("/?archived=1");
 }
 
+export async function deleteScheme(id: string, expectedTasks: number, _state: string, form: FormData) {
+  const user = await requireCurrentUser();
+  if (!canManagePortfolio(user)) return "Only administrators can delete schemes.";
+  if (form.get("confirm") !== "on") return "Confirm scheme deletion first.";
+
+  const error = await getPrisma().$transaction(async (tx) => {
+    if (!(await lockEditableScheme(tx, user, id))) return "This scheme is archived or unavailable.";
+    const count = await tx.task.count({ where: { schemeId: id } });
+    if (count !== expectedTasks) return "The task count changed. Refresh the list and review the scheme again.";
+
+    // Task uses ON DELETE RESTRICT. Other scheme records cascade in PostgreSQL.
+    await tx.task.deleteMany({ where: { schemeId: id } });
+    const scheme = await tx.scheme.delete({ where: { id }, select: { code: true } });
+    await tx.auditLog.create({ data: {
+      userId: user.id, entityType: "Scheme", entityId: id, action: AuditAction.DELETE,
+      summary: "Scheme and related records deleted", changes: { code: scheme.code, tasksDeleted: count },
+    } });
+    return null;
+  }).catch(() => "Could not delete the scheme. Refresh the register and try again.");
+  if (error) return error;
+  revalidatePath("/");
+  revalidatePath(`/schemes/${id}`);
+  return "";
+}
+
+export async function deleteTask(schemeId: string, id: string, _state: string, form: FormData) {
+  const user = await requireCurrentUser();
+  if (!canEditVisibleScheme(user)) return "You do not have permission to delete tasks.";
+  if (form.get("confirm") !== "on") return "Confirm task deletion first.";
+
+  const error = await getPrisma().$transaction(async (tx) => {
+    if (!(await lockEditableScheme(tx, user, schemeId))) return "This scheme is archived or outside your assignments.";
+    const deleted = await tx.task.deleteMany({ where: { id, schemeId } });
+    if (!deleted.count) return "This task is no longer available for this scheme.";
+    await tx.auditLog.create({ data: {
+      userId: user.id, entityType: "Task", entityId: id, action: AuditAction.DELETE,
+      summary: "Task deleted", changes: { schemeId },
+    } });
+    return null;
+  }).catch(() => "Could not delete the task. Refresh the task list before retrying.");
+  if (error) return error;
+  revalidatePath("/");
+  revalidatePath(`/schemes/${schemeId}`);
+  return "";
+}
+
 export async function saveTask(schemeId: string, id: string | null, _state: string, form: FormData) {
   const user = await requireCurrentUser();
   if (!canEditVisibleScheme(user)) return "You do not have permission to save tasks.";
   const parsed = taskInput.safeParse(Object.fromEntries(form));
-  if (!parsed.success) return "Check the title, task status, and due date.";
+  if (!parsed.success) return "Enter a task title and check the status, due date and description.";
   const result = await getPrisma().$transaction(async (tx) => {
     if (!(await lockEditableScheme(tx, user, schemeId))) return "This scheme is archived or outside your assignments.";
     const current = id && await tx.task.findFirst({ where: { id, schemeId }, select: { completedAt: true, assigneeId: true } });
@@ -86,18 +132,33 @@ export async function saveTask(schemeId: string, id: string | null, _state: stri
     }
     const data = { ...parsed.data, completedAt: status === TaskStatus.OK ? (current ? current.completedAt : null) ?? new Date() : null };
     const task = id
-      ? await tx.task.update({ where: { id, schemeId }, data, select: { id: true } })
-      : await tx.task.create({ data: { ...data, schemeId, createdById: user.id }, select: { id: true } });
+      ? await tx.task.update({ where: { id, schemeId }, data, select: { id: true, createdAt: true } })
+      : await tx.task.create({ data: { ...data, schemeId, createdById: user.id }, select: { id: true, createdAt: true } });
     await tx.auditLog.create({ data: {
       userId: user.id, entityType: "Task", entityId: task.id,
       action: id ? AuditAction.UPDATE : AuditAction.CREATE,
       summary: id ? "Task updated" : "Task created", changes: { schemeId, status },
     } });
-    return null;
+    // Match the task list's due date (nulls last), newest first, then ID ordering.
+    const { dueDate } = data;
+    const before = await tx.task.count({ where: {
+      schemeId,
+      OR: [
+        { dueDate: dueDate ? { lt: dueDate } : { not: null } },
+        { dueDate, createdAt: { gt: task.createdAt } },
+        { dueDate, createdAt: task.createdAt, id: { lt: task.id } },
+      ],
+    } });
+    return { id: task.id, page: Math.floor(before / taskPageSize) + 1 };
+  }).catch(() => {
+    console.error("Task transaction failed.");
+    return "Could not save the task. Refresh the task list before retrying.";
   });
-  if (result) return result;
+  if (typeof result === "string") return result;
   revalidatePath("/");
-  redirect(`/schemes/${schemeId}`);
+  revalidatePath(`/schemes/${schemeId}`);
+  const notice = id ? "updated" : "added";
+  redirect(`/schemes/${schemeId}?page=${result.page}&${notice}=${result.id}`);
 }
 
 export async function saveSchemeAssignments(id: string, _state: string, form: FormData) {

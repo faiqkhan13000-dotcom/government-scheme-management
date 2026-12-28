@@ -2,24 +2,23 @@ import { UserRole } from "@prisma/client";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ManagementForm } from "@/components/management-form";
-import { Archive, CalendarDays, ChevronLeft, ChevronRight, ClipboardList, Files, Landmark, ListChecks, Pencil, Plus, Settings2, UserRound, Users } from "lucide-react";
+import { Archive, CalendarDays, ChevronLeft, ChevronRight, ClipboardList, Files, Landmark, ListChecks, Pencil, Plus, Settings2, Trash2, UserRound, Users } from "lucide-react";
 import { PortalShell } from "@/components/portal-shell";
 import { FormDialog } from "@/components/form-dialog";
 import { StatusBadge, displayLabel, portalDate } from "@/components/portal";
 import { getPrisma } from "@/lib/prisma";
-import { taskFilters } from "@/lib/monitoring";
+import { taskFilters, taskPageSize } from "@/lib/monitoring";
 import { canEditVisibleScheme, canManagePortfolio, eligibleAssignees, visibleSchemes } from "@/lib/scheme-access";
 import { requireCurrentUser } from "@/lib/session";
-import { archiveScheme, saveSchemeAssignments } from "../actions";
+import { archiveScheme, deleteTask, saveSchemeAssignments } from "../actions";
 import { DocumentSection } from "../document-section";
 import { SchemeForm } from "../scheme-form";
 import { TaskForm } from "../task-form";
-
-const pageSize = 25;
+import { TaskNotice } from "../task-notice";
 
 export default async function SchemePage({ params, searchParams }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ status?: string; page?: string }>;
+  searchParams: Promise<{ status?: string; page?: string; added?: string; updated?: string }>;
 }) {
   const user = await requireCurrentUser();
   const { id } = await params;
@@ -42,12 +41,12 @@ export default async function SchemePage({ params, searchParams }: {
     canAdminister ? db.user.findMany({ where: { isActive: true, role: { in: [UserRole.PROGRAM_MANAGER, UserRole.DATA_ENTRY] } }, select: { id: true, name: true, role: true }, orderBy: { name: "asc" } }) : [],
     canAdminister ? db.schemeMembership.findMany({ where: { schemeId: id }, select: { userId: true } }) : [],
   ]);
-  const pages = Math.max(1, Math.ceil(count / pageSize));
+  const pages = Math.max(1, Math.ceil(count / taskPageSize));
   const page = Number.isSafeInteger(requestedPage) ? Math.min(Math.max(1, requestedPage), pages) : 1;
   const tasks = await db.task.findMany({
     where,
-    skip: (page - 1) * pageSize,
-    take: pageSize,
+    skip: (page - 1) * taskPageSize,
+    take: taskPageSize,
     orderBy: [{ dueDate: "asc" }, { createdAt: "desc" }, { id: "asc" }],
     include: { assignee: { select: { name: true } } },
   });
@@ -112,6 +111,9 @@ export default async function SchemePage({ params, searchParams }: {
         <ul className="divide-y px-4 sm:px-6">
           {tasks.map((task) => <li key={task.id} className="flex flex-wrap items-start justify-between gap-3 py-5">
             <div className="min-w-0 flex-1 basis-64 space-y-2">
+              {(query.added === task.id || query.updated === task.id) && (
+                <TaskNotice key={task.updatedAt.toISOString()} created={query.added === task.id} />
+              )}
               <div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold [overflow-wrap:anywhere]">{task.title}</h3><StatusBadge status={task.status} /></div>
               <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground">
                 <span className="flex items-center gap-1.5"><UserRound size={15} />{task.assignee?.name ?? "Unassigned"}</span>
@@ -119,9 +121,18 @@ export default async function SchemePage({ params, searchParams }: {
               </div>
               {task.description && <p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{task.description}</p>}
             </div>
-            {canEdit && <FormDialog title="Edit task" icon={<Pencil />} variant="ghost" description={scheme.code}>
-              <TaskForm schemeId={id} task={task} assignees={assignees} />
-            </FormDialog>}
+            {canEdit && <div className="flex flex-wrap gap-1">
+              <FormDialog title="Edit task" icon={<Pencil />} variant="ghost" description={scheme.code}>
+                <TaskForm schemeId={id} task={task} assignees={assignees} />
+              </FormDialog>
+              <FormDialog title="Delete Task" icon={<Trash2 />} variant="ghost" description={task.title}>
+                <ManagementForm action={deleteTask.bind(null, id, task.id)} submit="Delete Task" destructive>
+                  <label className="flex items-start gap-2 text-sm">
+                    <input type="checkbox" name="confirm" required /> Permanently delete this task from {scheme.code}. This cannot be undone.
+                  </label>
+                </ManagementForm>
+              </FormDialog>
+            </div>}
           </li>)}
         </ul>
         {pages > 1 && <nav aria-label="Task pages" className="flex flex-wrap items-center justify-center gap-3 border-t p-4 text-sm">

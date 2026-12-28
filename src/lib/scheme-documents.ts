@@ -1,8 +1,8 @@
 import { Prisma, type DocumentType } from "@prisma/client";
 import { Readable } from "node:stream";
 import { documentCategories } from "@/lib/document-categories";
-import { DocumentError, fileDisposition, hasPdfSignature, parseByteRange, privateHeaders, readUploadedPdf, requireSameOrigin } from "@/lib/document-http";
-import { openStoredPdf, storePdf } from "@/lib/document-storage";
+import { DocumentError, fileDisposition, hasPdfSignature, parseByteRange, privateHeaders, readPdfBytes, uploadedFilename, requireSameOrigin } from "@/lib/document-http";
+import { openStoredPdf, preparePdfUpload, readStagedPdf, storePdf } from "@/lib/document-storage";
 import { getPrisma } from "@/lib/prisma";
 import { canEditVisibleScheme, canManagePortfolio, visibleSchemes } from "@/lib/scheme-access";
 import { getCurrentUser } from "@/lib/session";
@@ -33,7 +33,8 @@ export async function uploadSchemePdf(request: Request, schemeId: string, docume
 
   const db = getPrisma();
   await requireActiveScheme(db, user, schemeId);
-  const category = new URL(request.url).searchParams.get("category");
+  const params = new URL(request.url).searchParams;
+  const category = params.get("category");
   if (!documentId && (!category || !Object.hasOwn(documentCategories, category))) {
     throw new DocumentError(400, `Choose a document type: ${Object.values(documentCategories).join(", ")}.`);
   }
@@ -41,7 +42,13 @@ export async function uploadSchemePdf(request: Request, schemeId: string, docume
     throw new DocumentError(404, "Document not found.");
   }
 
-  const { fileName, bytes } = await readUploadedPdf(request);
+  const fileName = uploadedFilename(request);
+  if (params.has("prepare")) {
+    const upload = await preparePdfUpload(user.id, schemeId, Number(params.get("prepare")));
+    return Response.json(upload, { headers: privateHeaders });
+  }
+  const uploadId = params.get("uploadId");
+  const bytes = uploadId ? await readStagedPdf(user.id, schemeId, uploadId) : await readPdfBytes(request);
   const stored = await storePdf(bytes);
   const metadata = { fileName, mimeType: "application/pdf", fileSize: bytes.length, storageKey: stored.key, uploadedById: user.id };
   try {

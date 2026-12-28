@@ -20,7 +20,7 @@ export const schemeInput = z.object({
   approvedCost: z.string().trim().regex(/^\d{1,16}(\.\d{1,2})?$/),
   startDate: date,
   targetEndDate: date,
-  status: z.enum(SchemeStatus),
+  status: z.literal(SchemeStatus.ONGOING).default(SchemeStatus.ONGOING),
   description: optionalText(5000),
 }).refine(
   ({ startDate, targetEndDate }) => !startDate || !targetEndDate || startDate <= targetEndDate,
@@ -35,4 +35,5 @@ export const taskInput = z.object({
   assigneeId: optionalText(100),
 });
 
+export const taskPageSize = 25;
 export const taskFilters = ["ALL", TaskStatus.OK, TaskStatus.PENDING] as const;

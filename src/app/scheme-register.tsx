@@ -1,22 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, FolderOpen, Search, SlidersHorizontal, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, FolderOpen, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { selectClassName } from "@/components/form-field";
-import { displayLabel, StatusBadge } from "@/components/portal";
+import { FormDialog } from "@/components/form-dialog";
+import { ManagementForm } from "@/components/management-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { deleteScheme } from "./schemes/actions";
 
 type Row = {
-  id: string; code: string; title: string; category: string; status: string; cost: string;
-  wing: string | null; district: string | null; milestones: number; tasks: number; activities: number;
+  id: string; code: string; title: string; category: string; cost: string;
+  wing: string | null; district: string | null; milestones: number; tasks: number; taskCount: number; activities: number;
 };
 
 const pageSize = 10;
 const columns = {
-  title: "Scheme name", category: "Category", status: "Status", cost: "Approved cost",
+  title: "Scheme name", category: "Category", cost: "Approved cost",
   milestones: "Milestones", tasks: "Pending tasks", activities: "Activities",
 };
 type Sort = keyof typeof columns | "code";
@@ -28,16 +30,15 @@ function compare(a: Row, b: Row, key: Sort) {
   return collator.compare(a[key], b[key]);
 }
 
-export function SchemeRegister({ rows, archived, anchor }: { rows: Row[]; archived: boolean; anchor: string }) {
+export function SchemeRegister({ rows, archived, anchor, canDelete }: { rows: Row[]; canDelete: boolean; archived: boolean; anchor: string }) {
   const [term, setTerm] = useState("");
-  const [status, setStatus] = useState("");
   const [category, setCategory] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [sort, setSort] = useState<Sort>("code");
   const [ascending, setAscending] = useState(true);
   const [page, setPage] = useState(1);
   const search = term.trim().toLowerCase();
-  const filtered = rows.filter((row) => (!status || row.status === status) && (!category || row.category === category)
+  const filtered = rows.filter((row) => (!category || row.category === category)
     && (!search || [row.title, row.code, row.category, row.wing, row.district].some((value) => value?.toLowerCase().includes(search))));
   if (sort !== "code" || !ascending) filtered.sort((a, b) => compare(a, b, sort) * (ascending ? 1 : -1));
 
@@ -45,14 +46,14 @@ export function SchemeRegister({ rows, archived, anchor }: { rows: Row[]; archiv
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const current = Math.min(page, pages);
   const from = (current - 1) * pageSize;
-  const activeFilters = Number(!!status) + Number(!!category);
+  const activeFilters = Number(!!category);
   function sortBy(key: Sort) {
     setAscending(key === sort ? !ascending : true);
     setSort(key);
     setPage(1);
   }
   function reset() {
-    setStatus(""); setCategory(""); setTerm(""); setPage(1);
+    setCategory(""); setTerm(""); setPage(1);
   }
 
   return (
@@ -84,12 +85,6 @@ export function SchemeRegister({ rows, archived, anchor }: { rows: Row[]; archiv
       </div>
       <div id="filters" hidden={!filtersOpen} className="border-t bg-muted/40">
         <div className="flex flex-wrap items-end gap-3 p-4 sm:px-6">
-          <label className="grid gap-1.5 text-sm font-medium">Status
-            <select className={selectClassName} value={status} onChange={(event) => {setStatus(event.target.value); setPage(1);}}>
-              <option value="">All statuses</option>
-              {[...new Set(rows.map(row => row.status))].sort().map((value) => <option key={value} value={value}>{displayLabel(value)}</option>)}
-            </select>
-          </label>
           <label className="grid min-w-0 max-w-full gap-1.5 text-sm font-medium">Category
             <select className={selectClassName} value={category} onChange={(event) => {setCategory(event.target.value); setPage(1);}}>
               <option value="">All categories</option>
@@ -100,7 +95,7 @@ export function SchemeRegister({ rows, archived, anchor }: { rows: Row[]; archiv
         </div>
       </div>
       {total > 0 ? (
-        <Table className="scheme-table">
+        <Table className={canDelete ? "scheme-table with-delete" : "scheme-table"}>
           <TableHeader>
             <TableRow>
               {(Object.keys(columns) as (keyof typeof columns)[]).map((key) => {
@@ -114,7 +109,7 @@ export function SchemeRegister({ rows, archived, anchor }: { rows: Row[]; archiv
                   </TableHead>
                 );
               })}
-              <TableHead><span className="sr-only">Open scheme</span></TableHead>
+              <TableHead><span className="sr-only">{canDelete ? "Actions" : "Open scheme"}</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -127,12 +122,29 @@ export function SchemeRegister({ rows, archived, anchor }: { rows: Row[]; archiv
                   </Link>
                 </TableCell>
                 <TableCell data-label="Category" className="text-muted-foreground">{scheme.category}</TableCell>
-                <TableCell data-label="Status"><StatusBadge status={scheme.status} /></TableCell>
                 <TableCell data-label="Approved cost (PKR M)" className="font-medium">{scheme.cost.replace(/\B(?=(\d{3})+\.)/g, ",")}</TableCell>
                 <TableCell data-label="Milestones">{scheme.milestones}</TableCell>
                 <TableCell data-label="Pending tasks">{scheme.tasks}</TableCell>
                 <TableCell data-label="Existing activities">{scheme.activities}</TableCell>
-                <TableCell><ChevronRight size={17} className="text-muted-foreground" aria-hidden="true" /></TableCell>
+                <TableCell>
+                  {canDelete ? (
+                    <FormDialog title="Delete Scheme" icon={<Trash2 className="text-destructive" />} iconOnly
+                      variant="ghost" description={`${scheme.code} · ${scheme.title}`}>
+                      <ManagementForm action={deleteScheme.bind(null, scheme.id, scheme.taskCount)} submit="Delete Scheme" destructive>
+                        <p className="text-sm">
+                          {scheme.taskCount === 0
+                            ? "This scheme has no tasks."
+                            : `All ${scheme.taskCount} related ${scheme.taskCount === 1 ? "task" : "tasks"} will be permanently deleted, including completed tasks.`}
+                          {" "}Deleting this scheme also removes its assignments, financial records, milestones, activities,
+                          approvals, procurement records and document links. This cannot be undone.
+                        </p>
+                        <label className="flex items-start gap-2 text-sm">
+                          <input type="checkbox" name="confirm" required /> Permanently delete {scheme.code} and its related records.
+                        </label>
+                      </ManagementForm>
+                    </FormDialog>
+                  ) : <ChevronRight size={17} className="text-muted-foreground" aria-hidden="true" />}
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>

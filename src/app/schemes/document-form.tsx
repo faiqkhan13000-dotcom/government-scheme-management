@@ -6,7 +6,28 @@ import { FormField, selectClassName } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { useFormComplete } from "@/components/form-dialog";
 import { CloudUpload, LoaderCircle } from "lucide-react";
-import { documentCategories, maxDocumentBytes, maxDocumentMiB } from "@/lib/document-categories";
+import { documentCategories, maxDocumentBytes, documentSizeError, maxDocumentMB, directUploadThreshold } from "@/lib/document-categories";
+
+async function sendDocument(endpoint: string, request: RequestInit) {
+  const file = request.body;
+  if (!(file instanceof File) || file.size <= directUploadThreshold) return fetch(endpoint, request);
+
+  const url = new URL(endpoint, window.location.origin);
+  url.searchParams.set("prepare", String(file.size));
+  const prepare = await fetch(url, { ...request, body: null });
+  if (!prepare.ok) return prepare;
+  const upload = await prepare.json();
+  if (!upload.direct) return fetch(endpoint, request);
+
+  const result = await fetch(upload.url, {
+    method: "PUT", body: file, headers: { "Content-Type": "application/pdf" },
+    credentials: "omit", redirect: "error",
+  });
+  if (!result.ok) return result;
+  url.searchParams.delete("prepare");
+  url.searchParams.set("uploadId", upload.uploadId);
+  return fetch(url, { ...request, body: null });
+}
 
 export function DocumentForm({ url, operation }: { url: string; operation: "upload" | "replace" | "delete" }) {
   const router = useRouter();
@@ -30,7 +51,7 @@ export function DocumentForm({ url, operation }: { url: string; operation: "uplo
     if (!deleting) {
       const file = values.get("pdf");
       if (!(file instanceof File) || file.size === 0) { setError("Select a PDF to upload."); return; }
-      if (file.size > maxDocumentBytes) { setError(`The PDF must be ${maxDocumentMiB} MiB or smaller.`); return; }
+      if (file.size > maxDocumentBytes) { setError(documentSizeError); return; }
       if ((file.type && file.type !== "application/pdf") || !/\.pdf$/i.test(file.name)) {
         setError("Select a PDF file."); return;
       }
@@ -41,10 +62,12 @@ export function DocumentForm({ url, operation }: { url: string; operation: "uplo
 
     setBusy(true);
     try {
-      const result = await fetch(endpoint, request);
+      const result = await sendDocument(endpoint, request);
       if (!result.ok) {
+        if (result.status === 413) { setError(documentSizeError); return; }
         const body = await result.json().catch(() => null);
-        setError(body?.error ?? "The document operation could not be completed.");
+        setError(Number(body?.statusCode) === 413 ? documentSizeError
+          : body?.error ?? "The document operation could not be completed.");
         return;
       }
       form.reset();
@@ -74,9 +97,13 @@ export function DocumentForm({ url, operation }: { url: string; operation: "uplo
       ) : <label className="flex min-w-0 cursor-pointer flex-col items-center gap-2 rounded-xl border border-dashed border-primary/50 bg-accent/50 p-6 text-center focus-within:ring-2 focus-within:ring-primary hover:bg-accent">
         <CloudUpload className="text-primary" />
         <span className="max-w-full font-medium wrap-anywhere">{fileName || "Choose a PDF file"}</span>
-        <span className="text-xs text-muted-foreground">PDF only · {maxDocumentMiB} MiB maximum</span>
+        <span className="text-xs text-muted-foreground">PDF only · {maxDocumentMB} MB maximum</span>
         <input type="file" className="sr-only" name="pdf" aria-label="PDF file" accept=".pdf,application/pdf" required
-          onChange={(event) => { setError(""); setFileName(event.target.files?.[0]?.name ?? ""); }} />
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            setError(file && file.size > maxDocumentBytes ? documentSizeError : "");
+            setFileName(file?.name ?? "");
+          }} />
       </label>}
       {error && <p role="alert" className="feedback">{error}</p>}
       {notice && <p role="status" className="text-sm">{notice}</p>}

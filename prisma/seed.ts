@@ -222,7 +222,7 @@ async function main() {
       approvedCost: 320.0,
       startDate: new Date("2025-07-01"),
       targetEndDate: new Date("2026-06-30"),
-      status: SchemeStatus.DELAYED,
+      status: SchemeStatus.ONGOING,
       description:
         "Procurement and operational deployment of truck-mounted anti-smog misting cannons across critical urban hotspots.",
       financialEntries: {
@@ -539,7 +539,7 @@ async function main() {
       approvedCost: 145.0,
       startDate: new Date("2026-01-01"),
       targetEndDate: new Date("2027-06-30"),
-      status: SchemeStatus.PLANNING,
+      status: SchemeStatus.ONGOING,
       description:
         "Expansion of 50 IoT particulate matter (PM2.5/PM10) micro-sensors around industrial zones.",
       financialEntries: {

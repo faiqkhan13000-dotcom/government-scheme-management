@@ -28,9 +28,9 @@ const navigation = {
 export function Brand() {
   return (
     <div className="flex items-center gap-3 text-white">
-      <span className="text-[29px] font-bold tracking-[-0.045em]">EPD</span>
+      <span className="text-[29px] font-bold tracking-[-0.045em]">SMS</span>
       <span className="border-l border-white/30 pl-3 text-[13px] font-medium leading-[1.35]">
-        Government Schemes<br />Monitoring System
+        Scheme Management<br />System
       </span>
     </div>
   );
@@ -96,8 +96,8 @@ export function PortalShell({ children, user, page, scheme, date }: {
     return (
       <>
         <div className="flex min-h-[76px] shrink-0 items-center justify-between border-b border-white/15 px-5">
-          <Link href="/" aria-label="EPD dashboard" onClick={() => drawer.current?.close()}>
-            {compact ? <span className="text-lg font-bold">EPD</span> : <Brand />}
+          <Link href="/" aria-label="Scheme Management System dashboard" onClick={() => drawer.current?.close()}>
+            {compact ? <span className="text-lg font-bold">SMS</span> : <Brand />}
           </Link>
           <button className="grid size-9 place-items-center rounded-md hover:bg-white/10 lg:hidden" aria-label="Close navigation" onClick={() => drawer.current?.close()}><X size={20} /></button>
         </div>
@@ -136,7 +136,7 @@ export function PortalShell({ children, user, page, scheme, date }: {
             <button className="header-control hidden lg:grid" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-controls="sidebar" aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}><PanelLeft size={20} /></button>
             <span aria-hidden="true" className="h-5 w-px bg-border" />
             <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-sm">
-              <Link className="shrink-0 text-muted-foreground hover:text-primary" href="/">EPD Portal</Link>
+              <Link className="shrink-0 text-muted-foreground hover:text-primary" href="/"><span className="hidden xl:inline">Scheme Management System</span><span className="xl:hidden">SMS</span></Link>
               <ChevronRight aria-hidden="true" size={15} className="shrink-0 text-muted-foreground" />
               {inSchemes && <Link className="hidden shrink-0 text-muted-foreground hover:text-primary sm:contents" href={scheme?.archived ? "/?archived=1" : "/?view=schemes"}>Schemes <ChevronRight aria-hidden="true" size={15} /></Link>}
               <span className="truncate font-medium" aria-current="page">{title}</span>
