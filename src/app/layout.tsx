@@ -13,7 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: { default: "EPD | Government Schemes Monitoring System", template: "%s | EPD" },
+  title: "Scheme Management System",
+  applicationName: "Scheme Management System",
   description:
     "Departmental monitoring portal for development schemes, financial & physical progress, approvals, procurement, and documents.",
 };

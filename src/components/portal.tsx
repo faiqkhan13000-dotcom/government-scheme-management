@@ -11,7 +11,6 @@ export function displayLabel(value: string) {
 }
 
 const statusColors: Record<string, string> = {
-  ONGOING: "bg-blue-50 text-blue-800",
   IN_PROGRESS: "bg-blue-50 text-blue-800",
   COMPLETED: "bg-emerald-50 text-emerald-800",
   RESOLVED: "bg-emerald-50 text-emerald-800",
@@ -24,10 +23,11 @@ const statusColors: Record<string, string> = {
 };
 
 export function StatusBadge({ status }: { status: string }) {
+  const label = status === "ONGOING" ? "IN_PROGRESS" : status;
   return (
-    <Badge variant="secondary" className={cn("h-6 gap-1.5 px-2.5 text-xs", statusColors[status])}>
+    <Badge variant="secondary" className={cn("h-6 gap-1.5 px-2.5 text-xs", statusColors[label])}>
       <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
-      {status === "OK" ? status : displayLabel(status)}
+      {label === "OK" ? label : displayLabel(label)}
     </Badge>
   );
 }

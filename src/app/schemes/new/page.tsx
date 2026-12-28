@@ -5,8 +5,6 @@ import { canManagePortfolio } from "@/lib/scheme-access";
 import { requireCurrentUser } from "@/lib/session";
 import { SchemeForm } from "../scheme-form";
 
-export const metadata = { title: "Add scheme" };
-
 export default async function NewSchemePage() {
   const user = await requireCurrentUser();
   if (!canManagePortfolio(user)) notFound();

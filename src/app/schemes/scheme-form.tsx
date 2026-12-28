@@ -1,7 +1,6 @@
-import { SchemeStatus, type Scheme } from "@prisma/client";
-import { FormField, selectClassName } from "@/components/form-field";
+import type { Scheme } from "@prisma/client";
+import { FormField } from "@/components/form-field";
 import { ManagementForm } from "@/components/management-form";
-import { displayLabel } from "@/components/portal";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { saveScheme } from "./actions";
@@ -19,11 +18,7 @@ export function SchemeForm({ scheme }: { scheme?: Scheme }) {
       <fieldset className="form-group">
         <legend>Cost and timeline</legend>
         <FormField label="Approved cost (PKR millions)"><Input name="approvedCost" inputMode="decimal" defaultValue={scheme?.approvedCost.toFixed(2)} required /></FormField>
-        <FormField label="Status">
-          <select name="status" className={selectClassName} defaultValue={scheme?.status ?? SchemeStatus.PLANNING}>
-            {Object.values(SchemeStatus).map((status) => <option key={status} value={status}>{displayLabel(status)}</option>)}
-          </select>
-        </FormField>
+        <FormField label="Status"><Input value="In progress" readOnly /></FormField>
         <FormField label="Start date"><Input name="startDate" type="date" defaultValue={scheme?.startDate?.toISOString().slice(0, 10)} /></FormField>
         <FormField label="Target end date"><Input name="targetEndDate" type="date" defaultValue={scheme?.targetEndDate?.toISOString().slice(0, 10)} /></FormField>
       </fieldset>

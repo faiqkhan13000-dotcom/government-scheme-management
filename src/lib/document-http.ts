@@ -1,4 +1,4 @@
-import { maxDocumentBytes, maxDocumentMiB } from "@/lib/document-categories";
+import { maxDocumentBytes, documentSizeError } from "@/lib/document-categories";
 
 export class DocumentError extends Error {
   constructor(readonly status: number, message: string) {
@@ -45,14 +45,17 @@ export function hasPdfSignature(bytes: Buffer) {
   return /^%PDF-(?:1\.[0-7]|2\.0)[\r\n]/.test(bytes.subarray(0, 10).toString("latin1"));
 }
 
-export async function readUploadedPdf(request: Request) {
+export function uploadedFilename(request: Request) {
   if (request.headers.get("content-type")?.toLowerCase() !== "application/pdf") {
     throw new DocumentError(415, "Only application/pdf uploads are accepted.");
   }
-  const fileName = safeFilename(request.headers.get("x-document-filename"));
+  return safeFilename(request.headers.get("x-document-filename"));
+}
+
+export async function readPdfBytes(request: Request | Response) {
   const declaredLength = request.headers.get("content-length");
   if (declaredLength && Number(declaredLength) > maxDocumentBytes) {
-    throw new DocumentError(413, `The PDF must be ${maxDocumentMiB} MiB or smaller.`);
+    throw new DocumentError(413, documentSizeError);
   }
   if (!request.body) throw new DocumentError(400, "Select a PDF to upload.");
 
@@ -66,7 +69,7 @@ export async function readUploadedPdf(request: Request) {
       size += chunk.value.byteLength;
       if (size > maxDocumentBytes) {
         void reader.cancel().catch(() => undefined);
-        throw new DocumentError(413, `The PDF must be ${maxDocumentMiB} MiB or smaller.`);
+        throw new DocumentError(413, documentSizeError);
       }
       chunks.push(chunk.value);
     }
@@ -81,7 +84,7 @@ export async function readUploadedPdf(request: Request) {
   if (!hasPdfSignature(bytes)) {
     throw new DocumentError(415, "The file does not have a valid PDF signature.");
   }
-  return { fileName, bytes };
+  return bytes;
 }
 
 export function fileDisposition(filename: string, download: boolean) {

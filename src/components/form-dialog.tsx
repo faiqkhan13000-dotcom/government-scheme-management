@@ -8,10 +8,11 @@ import { Dialog, DialogTrigger, DialogContent, DialogTitle, DialogDescription } 
 const Complete = createContext<((message: string) => void) | null>(null);
 export const useFormComplete = () => useContext(Complete);
 
-export function FormDialog({ title, description, children, icon, variant = "outline", wide = false }: {
+export function FormDialog({ title, description, children, icon, variant = "outline", wide = false, iconOnly = false }: {
   title: string; description?: string; children: ReactNode; icon?: ReactNode;
   variant?: "default" | "outline" | "ghost" | "destructive";
   wide?: boolean;
+  iconOnly?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState("");
@@ -23,8 +24,9 @@ export function FormDialog({ title, description, children, icon, variant = "outl
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger className={buttonVariants({ variant, size: variant === "default" || variant === "outline" ? "default" : "sm" })}>
-        {icon}{title}
+      <DialogTrigger aria-label={iconOnly ? title : undefined} title={iconOnly ? title : undefined}
+        className={buttonVariants({ variant, size: iconOnly ? "icon-sm" : variant === "default" || variant === "outline" ? "default" : "sm" })}>
+        {icon}{!iconOnly && title}
       </DialogTrigger>
       <DialogContent className={`max-h-[90dvh] gap-5 overflow-y-auto p-5 sm:p-7 ${wide ? "sm:max-w-3xl" : "sm:max-w-xl"}`}>
         <header className="space-y-1 pr-6">

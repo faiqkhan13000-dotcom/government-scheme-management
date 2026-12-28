@@ -191,7 +191,7 @@ model Scheme {
   approvedCost    Decimal      @db.Decimal(18, 2)
   startDate       DateTime?
   targetEndDate   DateTime?
-  status          SchemeStatus @default(PLANNING)
+  status          SchemeStatus @default(ONGOING)
   description     String?
   isArchived      Boolean      @default(false)
   createdAt       DateTime     @default(now())

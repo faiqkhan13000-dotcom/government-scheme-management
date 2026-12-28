@@ -1,3 +1,5 @@
+import { DocumentError, readPdfBytes } from "@/lib/document-http";
+import { maxDocumentBytes, documentSizeError } from "@/lib/document-categories";
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { mkdir, open, realpath, stat, unlink } from "node:fs/promises";
@@ -39,7 +41,7 @@ function storageConfig() {
   return { base: new URL("/storage/v1/object/", origin).href, bucket, secret };
 }
 
-function storageRequest(config: NonNullable<ReturnType<typeof storageConfig>>, key: string, method: string, bytes?: Buffer) {
+function storageRequest(config: StorageConfig, key: string, method: string, bytes?: Buffer) {
   const path = method === "GET" ? "authenticated/" : "";
   return fetch(config.base + path + config.bucket + "/" + key, {
     method,
@@ -50,18 +52,72 @@ function storageRequest(config: NonNullable<ReturnType<typeof storageConfig>>, k
   });
 }
 
+type StorageConfig = NonNullable<ReturnType<typeof storageConfig>>;
+
+async function requirePrivateBucket(config: StorageConfig) {
+  const bucket = await fetch(new URL("/storage/v1/bucket/" + config.bucket, config.base), {
+    headers: { apikey: config.secret },
+    cache: "no-store",
+    redirect: "error",
+  });
+  const settings = bucket.ok ? await bucket.json() : null;
+  if (settings?.public !== false) throw new Error("Scheme documents require a private bucket.");
+  return settings;
+}
+
+// Large PDFs travel directly to a temporary private object. Only validated
+// bytes are copied to a permanent key, which the browser cannot write to.
+export async function preparePdfUpload(userId: string, schemeId: string, size: number) {
+  if (size > maxDocumentBytes) throw new DocumentError(413, documentSizeError);
+  if (!Number.isSafeInteger(size) || size < 1) throw new DocumentError(400, "Invalid PDF size.");
+  const config = storageConfig();
+  if (!config) return { direct: false };
+
+  const bucket = await requirePrivateBucket(config);
+  if (Number(bucket.file_size_limit) !== maxDocumentBytes) {
+    throw new DocumentError(503, "Set the private document bucket file limit to 20 MB.");
+  }
+  const uploadId = randomUUID();
+  const key = stagingKey(userId, schemeId, uploadId);
+  const response = await fetch(config.base + "upload/sign/" + config.bucket + "/" + key, {
+    method: "POST",
+    headers: { apikey: config.secret, "Content-Type": "application/json" },
+    body: "{}",
+    cache: "no-store",
+    redirect: "error",
+  });
+  if (!response.ok) throw new DocumentError(502, "Could not prepare the PDF upload.");
+  const { token } = await response.json();
+  if (typeof token !== "string" || !token) throw new Error("Missing signed upload token.");
+  const url = new URL(config.base + "upload/sign/" + config.bucket + "/" + key);
+  url.searchParams.set("token", token);
+  return { direct: true, uploadId, url: url.href };
+}
+
+function stagingKey(userId: string, schemeId: string, uploadId: string) {
+  if (!/^[0-9a-f-]{36}$/.test(uploadId)) throw new DocumentError(400, "Invalid upload ID.");
+  return `pending/${encodeURIComponent(userId)}/${encodeURIComponent(schemeId)}/${uploadId}.pdf`;
+}
+
+export async function readStagedPdf(userId: string, schemeId: string, uploadId: string) {
+  const config = storageConfig();
+  if (!config) throw new DocumentError(400, "Direct uploads require Supabase Storage.");
+  const key = stagingKey(userId, schemeId, uploadId);
+  const response = await storageRequest(config, key, "GET");
+  if (!response.ok) throw new DocumentError(400, "PDF upload missing or expired. Select the file again.");
+  try {
+    return await readPdfBytes(response);
+  } finally {
+    const removed = await storageRequest(config, key, "DELETE").catch(() => null);
+    if (!removed?.ok) console.error("Temporary PDF cleanup failed.");
+  }
+}
+
 export async function storePdf(bytes: Buffer) {
   const config = storageConfig();
   const key = `${randomUUID()}.pdf`;
   if (config) {
-    const bucket = await fetch(new URL("/storage/v1/bucket/" + config.bucket, config.base), {
-      headers: { apikey: config.secret },
-      cache: "no-store",
-      redirect: "error",
-    });
-    if (!bucket.ok || (await bucket.json()).public !== false) {
-      throw new Error("Scheme documents require a private bucket.");
-    }
+    await requirePrivateBucket(config);
     const response = await storageRequest(config, key, "POST", bytes);
     if (!response.ok) throw new Error("Private PDF upload failed.");
     return {
