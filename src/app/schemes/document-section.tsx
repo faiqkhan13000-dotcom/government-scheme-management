@@ -1,7 +1,8 @@
-import { Badge } from "@/components/ui/badge";
-import { Download, Eye, FileText, History, Replace, Trash2, Upload } from "lucide-react";
+import Link from "next/link";
+import type { Prisma } from "@prisma/client";
+import { Download, Eye, ChevronRight, Folder, History, Replace, Trash2, Upload } from "lucide-react";
 import { FormDialog } from "@/components/form-dialog";
-import { documentCategories, maxDocumentMB } from "@/lib/document-categories";
+import { type DocumentCategory, documentCategories, documentPath, isDocumentCategory, maxDocumentMB } from "@/lib/document-categories";
 import { getPrisma } from "@/lib/prisma";
 import { DocumentForm } from "./document-form";
 
@@ -20,7 +21,7 @@ function VersionDetails({ version, url, title }: { version: Version; url: string
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 text-sm">
       <div className="min-w-0 flex-1 basis-64 space-y-1 [overflow-wrap:anywhere]">
-        {title && <h4 className="font-semibold">{title}</h4>}
+        {title && <h3 className="font-semibold">{title}</h3>}
         {version.fileName !== title && <p className="font-medium">{version.fileName}</p>}
         <p className="text-muted-foreground">Version {version.number} · <time dateTime={version.createdAt.toISOString()}>{formatDate.format(version.createdAt)}</time> · {version.uploadedBy?.name ?? "Uploader unavailable"}</p>
       </div>
@@ -32,68 +33,90 @@ function VersionDetails({ version, url, title }: { version: Version; url: string
   );
 }
 
-export async function DocumentSection({ schemeId, canEdit, canDelete }: { schemeId: string; canEdit: boolean; canDelete: boolean }) {
-  const url = `/api/schemes/${encodeURIComponent(schemeId)}/documents`;
-  const documents = await getPrisma().document.findMany({
-    where: { schemeId, deletedAt: null },
-    select: {
-      ...versionFields, id: true, title: true, docType: true,
-      versions: { select: { ...versionFields, number: true }, orderBy: { number: "desc" } },
-    },
-    orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-  });
+type SectionProps = { schemeId: string; canEdit: boolean; canDelete: boolean };
 
-  const sections: { type: string; label: string; items: typeof documents }[] = Object.entries(documentCategories).map(([type, label]) => ({
-    type, label, items: documents.filter((document) => document.docType === type),
-  }));
-  const legacy = documents.filter((document) => !Object.hasOwn(documentCategories, document.docType));
-  if (legacy.length) sections.push({ type: "OTHER", label: "Other Documents", items: legacy });
+export async function DocumentSection({ schemeId, canEdit, canDelete }: SectionProps) {
+  const counts = await getPrisma().document.groupBy({
+    by: ["docType"],
+    where: { schemeId, deletedAt: null },
+    _count: true,
+  });
+  const categories = Object.keys(documentCategories) as DocumentCategory[];
+  const legacyTypes = counts.filter(({ docType }) => !isDocumentCategory(docType));
 
   return (
     <section id="documents" aria-label="Documents" className="panel">
       <div className="section-head">
         <h2>Documents</h2>
         {canEdit && <FormDialog title="Upload document" variant="default" icon={<Upload />} description={`Upload a PDF of up to ${maxDocumentMB} MB to this scheme.`}>
-          <DocumentForm url={url} operation="upload" />
+          <DocumentForm url={`/api/schemes/${encodeURIComponent(schemeId)}/documents`} operation="upload" />
         </FormDialog>}
       </div>
-      <div className="divide-y">
-        {sections.map(({ type, label, items }) => (
-          <section key={type} aria-labelledby={`documents-${type}`} className="px-4 py-5 sm:px-6">
-            <header className="flex items-center gap-2">
-              <FileText size={18} className="text-primary" aria-hidden="true" />
-              <h3 id={`documents-${type}`} className="scroll-mt-6 text-base font-semibold target:underline target:underline-offset-4">{label}</h3>
-              <Badge variant="secondary">{items.length}</Badge>
-            </header>
-            {items.length === 0 && <p className="mt-2 pl-[26px] text-sm text-muted-foreground">No documents uploaded in this section.</p>}
-            <ul className="divide-y">
-              {items.map((document) => {
-                const [latest, ...prior] = [...document.versions, { ...document, number: 1 }];
-                const itemUrl = `${url}/${encodeURIComponent(document.id)}`;
-                return (
-                  <li key={document.id} className="space-y-2 py-4 last:pb-0 sm:pl-[26px]">
-                    <VersionDetails title={document.title} version={latest} url={itemUrl} />
-                    <div className="flex flex-wrap items-center gap-x-3">
-                      {canEdit && <FormDialog title="Replace PDF" icon={<Replace />} description={document.title} variant="ghost">
-                        <DocumentForm url={itemUrl} operation="replace" />
-                      </FormDialog>}
-                      {canDelete && <FormDialog title="Delete document" icon={<Trash2 />} variant="destructive" description={document.title}>
-                        <DocumentForm url={itemUrl} operation="delete" />
-                      </FormDialog>}
-                    </div>
-                    {prior.length > 0 && <details>
-                      <summary className="disclosure"><History size={16} /> Version history ({prior.length})</summary>
-                      <ul className="mt-3 divide-y rounded-lg border bg-muted/40 px-4">
-                        {prior.map((version) => <li key={version.number} className="py-3"><VersionDetails version={version} url={itemUrl} /></li>)}
-                      </ul>
-                    </details>}
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        ))}
-      </div>
+      <nav aria-label="Document categories" className="grid gap-3 p-4 sm:grid-cols-2 sm:p-6 xl:grid-cols-4">
+        {categories.map((category) => {
+          const count = counts.find(({ docType }) => docType === category)?._count ?? 0;
+          return (
+            <Link key={category} id={`documents-${category}`} href={documentPath(category, schemeId)}
+              className="group flex items-center gap-3 rounded-lg border p-4 transition-colors hover:border-primary/50 hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-primary">
+              <Folder className="size-6 shrink-0 fill-accent text-primary" aria-hidden="true" />
+              <div className="flex-1">
+                <h3 className="font-semibold">{documentCategories[category]}</h3>
+                <p className="text-sm text-muted-foreground">{count} {count === 1 ? "document" : "documents"}</p>
+              </div>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground group-hover:text-primary" aria-hidden="true" />
+            </Link>
+          );
+        })}
+      </nav>
+      {legacyTypes.length > 0 && <section className="border-t p-4 sm:px-6">
+        <h3 id="documents-OTHER" className="font-semibold">Other Documents</h3>
+        <DocumentList schemeId={schemeId} canEdit={canEdit} canDelete={canDelete}
+          documents={await getPrisma().document.findMany({
+            where: { schemeId, deletedAt: null, docType: { in: legacyTypes.map(({ docType }) => docType) } },
+            ...documentQuery,
+          })} />
+      </section>}
     </section>
+  );
+}
+
+export const documentQuery = {
+  select: {
+    ...versionFields, id: true, title: true,
+    versions: { select: { ...versionFields, number: true }, orderBy: { number: "desc" } },
+  },
+  orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+} as const satisfies Prisma.DocumentFindManyArgs;
+
+type DocumentItem = Prisma.DocumentGetPayload<typeof documentQuery>;
+
+export function DocumentList({ schemeId, canEdit, canDelete, documents }: SectionProps & { documents: DocumentItem[] }) {
+  const url = `/api/schemes/${encodeURIComponent(schemeId)}/documents`;
+  return (
+    <ul className="divide-y">
+      {documents.map((document) => {
+        const [latest, ...prior] = [...document.versions, { ...document, number: 1 }];
+        const itemUrl = `${url}/${encodeURIComponent(document.id)}`;
+        return (
+          <li key={document.id} className="space-y-2 py-4">
+            <VersionDetails title={document.title} version={latest} url={itemUrl} />
+            <div className="flex flex-wrap items-center gap-x-3">
+              {canEdit && <FormDialog title="Replace PDF" icon={<Replace />} description={document.title} variant="ghost">
+                <DocumentForm url={itemUrl} operation="replace" />
+              </FormDialog>}
+              {canDelete && <FormDialog title="Delete document" icon={<Trash2 />} variant="destructive" description={document.title}>
+                <DocumentForm url={itemUrl} operation="delete" />
+              </FormDialog>}
+            </div>
+            {prior.length > 0 && <details>
+              <summary className="disclosure"><History size={16} /> Version history ({prior.length})</summary>
+              <ul className="mt-3 divide-y rounded-lg border bg-muted/40 px-4">
+                {prior.map((version) => <li key={version.number} className="py-3"><VersionDetails version={version} url={itemUrl} /></li>)}
+              </ul>
+            </details>}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

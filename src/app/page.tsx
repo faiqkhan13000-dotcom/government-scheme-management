@@ -1,9 +1,10 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { PageTitle, portalDate } from "@/components/portal";
-import { PortalShell, type Shortcut } from "@/components/portal-shell";
+import { PortalShell } from "@/components/portal-shell";
 import { buttonVariants } from "@/components/ui/button";
-import { documentCategories } from "@/lib/document-categories";
+import { documentPath, isDocumentCategory } from "@/lib/document-categories";
 import { getPrisma } from "@/lib/prisma";
 import { canManagePortfolio, visibleSchemes } from "@/lib/scheme-access";
 import { requireCurrentUser } from "@/lib/session";
@@ -11,15 +12,14 @@ import { SchemeRegister } from "./scheme-register";
 
 export const dynamic = "force-dynamic";
 
-const shortcuts = { tasks: "Tasks", ...documentCategories };
-
 export default async function HomePage({ searchParams }: {
   searchParams: Promise<{ archived?: string; view?: string; section?: string }>;
 }) {
   const user = await requireCurrentUser();
   const query = await searchParams;
   const archived = query.archived === "1";
-  const section = query.section && Object.hasOwn(shortcuts, query.section) ? query.section as Shortcut : null;
+  if (query.section && isDocumentCategory(query.section)) redirect(documentPath(query.section));
+  const section = query.section === "tasks" ? "tasks" : null;
   const page = section ?? (archived ? "archive" : query.view === "schemes" ? "schemes" : "dashboard");
   const canDelete = canManagePortfolio(user) && !archived && !section;
   const db = getPrisma();
@@ -45,8 +45,8 @@ export default async function HomePage({ searchParams }: {
 
   const add = canManagePortfolio(user) && !archived && !section &&
     <Link href="/schemes/new" className={buttonVariants()}><Plus aria-hidden="true" /> Add scheme</Link>;
-  const title = section ? shortcuts[section] : archived ? "Archived schemes" : "Schemes";
-  const anchor = section === "tasks" ? "#tasks" : section ? `#documents-${section}` : "";
+  const title = section ? "Tasks" : archived ? "Archived schemes" : "Schemes";
+  const anchor = section ? "#tasks" : "";
 
   return (
     <PortalShell page={page} user={user} date={portalDate()}>
@@ -62,7 +62,7 @@ export default async function HomePage({ searchParams }: {
         </header>
       ) : (
         <PageTitle title={title} subtitle={section
-          ? (section === "tasks" ? "Select a scheme to view its tasks." : `Select a scheme to view its ${title} documents.`)
+          ? "Select a scheme to view its tasks."
           : archived ? "Archived schemes are available for review in read-only mode." : "Browse and open your development schemes."}>
           {add}
         </PageTitle>
