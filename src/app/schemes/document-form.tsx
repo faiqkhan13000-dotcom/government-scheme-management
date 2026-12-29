@@ -6,7 +6,7 @@ import { FormField, selectClassName } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { useFormComplete } from "@/components/form-dialog";
 import { CloudUpload, LoaderCircle } from "lucide-react";
-import { documentCategories, maxDocumentBytes, documentSizeError, maxDocumentMB, directUploadThreshold } from "@/lib/document-categories";
+import { type DocumentCategory, documentCategories, maxDocumentBytes, documentSizeError, maxDocumentMB, directUploadThreshold } from "@/lib/document-categories";
 
 async function sendDocument(endpoint: string, request: RequestInit) {
   const file = request.body;
@@ -29,7 +29,7 @@ async function sendDocument(endpoint: string, request: RequestInit) {
   return fetch(url, { ...request, body: null });
 }
 
-export function DocumentForm({ url, operation }: { url: string; operation: "upload" | "replace" | "delete" }) {
+export function DocumentForm({ url, operation, category }: { url: string; category?: DocumentCategory; operation: "upload" | "replace" | "delete" }) {
   const router = useRouter();
   const complete = useFormComplete();
   const [fileName, setFileName] = useState("");
@@ -55,7 +55,7 @@ export function DocumentForm({ url, operation }: { url: string; operation: "uplo
       if ((file.type && file.type !== "application/pdf") || !/\.pdf$/i.test(file.name)) {
         setError("Select a PDF file."); return;
       }
-      if (operation === "upload") endpoint += `?${new URLSearchParams({ category: String(values.get("category")) })}`;
+      if (operation === "upload") endpoint += `?${new URLSearchParams({ category: category ?? String(values.get("category")) })}`;
       request.body = file;
       request.headers = { "Content-Type": "application/pdf", "X-Document-Filename": encodeURIComponent(file.name) };
     }
@@ -85,7 +85,7 @@ export function DocumentForm({ url, operation }: { url: string; operation: "uplo
 
   return (
     <form onSubmit={submit} className="space-y-5" aria-busy={busy}>
-      {operation === "upload" && <FormField label="Document type">
+      {operation === "upload" && !category && <FormField label="Document type">
         <select name="category" className={`${selectClassName} min-w-0 w-full`} defaultValue="PC1" required>
           {Object.entries(documentCategories).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
         </select>

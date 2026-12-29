@@ -4,7 +4,7 @@ import { Archive, ChevronDown, ChevronRight, ClipboardCheck, FileSignature, File
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { signOut } from "@/app/sign-in/actions";
-import { documentCategories } from "@/lib/document-categories";
+import { documentCategories, documentPath, isDocumentCategory } from "@/lib/document-categories";
 import { cn } from "@/lib/utils";
 
 const sections = {
@@ -75,15 +75,15 @@ export function PortalShell({ children, user, page, scheme, date }: {
   const role = user.role.toLowerCase().replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
   const inSchemes = page === "scheme" || page === "new";
   const title = scheme?.code ?? (page === "new" || page === "scheme" ? "Add scheme" : navigation[page].label);
-  const current = scheme && fragment.startsWith("documents-") ? fragment.slice("documents-".length)
-    : scheme && fragment === "tasks" ? "tasks" : inSchemes ? "schemes" : page;
+  const current = page === "scheme" && fragment === "tasks" ? "tasks" : inSchemes ? "schemes" : page;
 
   function sidebar(compact: boolean) {
     function item(key: keyof typeof navigation) {
       const entry = navigation[key];
       const Icon = entry.icon;
-      const anchor = key === "tasks" ? "tasks" : `documents-${key}`;
-      const href = "href" in entry ? entry.href : scheme ? `/schemes/${scheme.id}#${anchor}` : `/?section=${key}`;
+      const href = isDocumentCategory(key) ? documentPath(key, scheme?.id)
+        : key === "tasks" ? (scheme ? `/schemes/${scheme.id}#tasks` : "/?section=tasks")
+        : navigation[key].href;
       return (
         <Link key={key} href={href} title={compact ? entry.label : undefined}
           onClick={() => { drawer.current?.close(); setFragment(href.split("#")[1] ?? ""); }}

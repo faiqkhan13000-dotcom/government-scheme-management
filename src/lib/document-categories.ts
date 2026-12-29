@@ -7,6 +7,17 @@ export const documentCategories = {
   CONTRACT_AGREEMENT: "Contract Agreements",
 } as const satisfies Partial<Record<DocumentType, string>>;
 
+export type DocumentCategory = keyof typeof documentCategories;
+
+export function isDocumentCategory(value: string): value is DocumentCategory {
+  return Object.hasOwn(documentCategories, value);
+}
+
+export function documentPath(category: DocumentCategory, schemeId?: string) {
+  const path = `/documents/${category}`;
+  return schemeId ? `${path}?schemeId=${encodeURIComponent(schemeId)}` : path;
+}
+
 export const maxDocumentMB = 20;
 export const maxDocumentBytes = maxDocumentMB * 1024 * 1024;
 // Keep PDF request bodies below the default Vercel function limit.
