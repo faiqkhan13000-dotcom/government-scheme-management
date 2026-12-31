@@ -6,7 +6,7 @@ import { FormField, selectClassName } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { useFormComplete } from "@/components/form-dialog";
 import { CloudUpload, LoaderCircle } from "lucide-react";
-import { type DocumentCategory, documentCategories, maxDocumentBytes, documentSizeError, maxDocumentMB, directUploadThreshold } from "@/lib/document-categories";
+import { fileFormat, formats, type DocumentCategory, documentCategories, maxDocumentBytes, documentSizeError, maxDocumentMB, directUploadThreshold } from "@/lib/document-categories";
 
 async function sendDocument(endpoint: string, request: RequestInit) {
   const file = request.body;
@@ -20,7 +20,7 @@ async function sendDocument(endpoint: string, request: RequestInit) {
   if (!upload.direct) return fetch(endpoint, request);
 
   const result = await fetch(upload.url, {
-    method: "PUT", body: file, headers: { "Content-Type": "application/pdf" },
+    method: "PUT", body: file, headers: { "Content-Type": formats[fileFormat(file.name)!] },
     credentials: "omit", redirect: "error",
   });
   if (!result.ok) return result;
@@ -29,7 +29,7 @@ async function sendDocument(endpoint: string, request: RequestInit) {
   return fetch(url, { ...request, body: null });
 }
 
-export function DocumentForm({ url, operation, category }: { url: string; category?: DocumentCategory; operation: "upload" | "replace" | "delete" }) {
+export function DocumentForm({ url, operation, category, taskId }: { taskId?: string; url: string; category?: DocumentCategory; operation: "upload" | "replace" | "delete" }) {
   const router = useRouter();
   const complete = useFormComplete();
   const [fileName, setFileName] = useState("");
@@ -37,7 +37,7 @@ export function DocumentForm({ url, operation, category }: { url: string; catego
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const deleting = operation === "delete";
-  const label = { upload: "Upload PDF", replace: "Upload replacement", delete: "Delete document" }[operation];
+  const label = { upload: "Upload file", replace: "Upload replacement", delete: "Delete document" }[operation];
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -49,15 +49,15 @@ export function DocumentForm({ url, operation, category }: { url: string; catego
     let endpoint = url;
     const request: RequestInit = { method: deleting ? "DELETE" : operation === "replace" ? "PUT" : "POST" };
     if (!deleting) {
-      const file = values.get("pdf");
-      if (!(file instanceof File) || file.size === 0) { setError("Select a PDF to upload."); return; }
+      const file = values.get("file");
+      if (!(file instanceof File) || file.size === 0) { setError("Select a document to upload."); return; }
       if (file.size > maxDocumentBytes) { setError(documentSizeError); return; }
-      if ((file.type && file.type !== "application/pdf") || !/\.pdf$/i.test(file.name)) {
-        setError("Select a PDF file."); return;
+      if (!fileFormat(file.name)) {
+        setError("Select a PDF, DOCX or XLSX file."); return;
       }
-      if (operation === "upload") endpoint += `?${new URLSearchParams({ category: category ?? String(values.get("category")) })}`;
+      if (operation === "upload") endpoint += `?${new URLSearchParams({ ...(taskId && { taskId }), category: category ?? String(values.get("category")) })}`;
       request.body = file;
-      request.headers = { "Content-Type": "application/pdf", "X-Document-Filename": encodeURIComponent(file.name) };
+      request.headers = { "Content-Type": formats[fileFormat(file.name)!], "X-Document-Filename": encodeURIComponent(file.name) };
     }
 
     setBusy(true);
@@ -72,7 +72,7 @@ export function DocumentForm({ url, operation, category }: { url: string; catego
       }
       form.reset();
       setFileName("");
-      const message = deleting ? "Document deleted." : operation === "replace" ? "New version uploaded." : "PDF uploaded.";
+      const message = deleting ? "Document deleted." : operation === "replace" ? "New version uploaded." : "File uploaded.";
       if (complete) complete(message);
       else setNotice(message);
       router.refresh();
@@ -96,9 +96,9 @@ export function DocumentForm({ url, operation, category }: { url: string; catego
         </label>
       ) : <label className="flex min-w-0 cursor-pointer flex-col items-center gap-2 rounded-xl border border-dashed border-primary/50 bg-accent/50 p-6 text-center focus-within:ring-2 focus-within:ring-primary hover:bg-accent">
         <CloudUpload className="text-primary" />
-        <span className="max-w-full font-medium wrap-anywhere">{fileName || "Choose a PDF file"}</span>
-        <span className="text-xs text-muted-foreground">PDF only · {maxDocumentMB} MB maximum</span>
-        <input type="file" className="sr-only" name="pdf" aria-label="PDF file" accept=".pdf,application/pdf" required
+        <span className="max-w-full font-medium wrap-anywhere">{fileName || "Choose a document file"}</span>
+        <span className="text-xs text-muted-foreground">PDF, DOCX, XLSX · {maxDocumentMB} MB maximum</span>
+        <input type="file" className="sr-only" name="file" aria-label="Document file" accept=".pdf,.docx,.xlsx" required
           onChange={(event) => {
             const file = event.target.files?.[0];
             setError(file && file.size > maxDocumentBytes ? documentSizeError : "");

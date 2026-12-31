@@ -1,3 +1,8 @@
+import { requireCurrentUser } from "@/lib/session";
+import { visibleDocuments } from "@/lib/scheme-access";
+import { ManagementForm } from "@/components/management-form";
+import { reviewDocument } from "./review";
+import { StatusBadge } from "@/components/portal";
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
 import { Download, Eye, ChevronRight, Folder, History, Replace, Trash2, Upload } from "lucide-react";
@@ -25,6 +30,7 @@ function VersionDetails({ version, url, title }: { version: Version; url: string
         {version.fileName !== title && <p className="font-medium">{version.fileName}</p>}
         <p className="text-muted-foreground">Version {version.number} · <time dateTime={version.createdAt.toISOString()}>{formatDate.format(version.createdAt)}</time> · {version.uploadedBy?.name ?? "Uploader unavailable"}</p>
       </div>
+      {version.mimeType !== "application/pdf" && <a className="action-link" href={endpoint + "&download=1"}>Download file</a>}
       {version.mimeType === "application/pdf" && <div className="flex flex-wrap gap-x-4 gap-y-2">
         <a className="action-link" href={endpoint} target="_blank" rel="noopener noreferrer"><Eye aria-hidden="true" />Preview PDF</a>
         <a className="action-link" href={`${endpoint}&download=1`}><Download aria-hidden="true" />Download PDF</a>
@@ -36,9 +42,10 @@ function VersionDetails({ version, url, title }: { version: Version; url: string
 type SectionProps = { schemeId: string; canEdit: boolean; canDelete: boolean };
 
 export async function DocumentSection({ schemeId, canEdit, canDelete }: SectionProps) {
+  const scope = visibleDocuments(await requireCurrentUser());
   const counts = await getPrisma().document.groupBy({
     by: ["docType"],
-    where: { schemeId, deletedAt: null },
+    where: { schemeId, ...scope },
     _count: true,
   });
   const categories = Object.keys(documentCategories) as DocumentCategory[];
@@ -48,7 +55,7 @@ export async function DocumentSection({ schemeId, canEdit, canDelete }: SectionP
     <section id="documents" aria-label="Documents" className="panel">
       <div className="section-head">
         <h2>Documents</h2>
-        {canEdit && <FormDialog title="Upload document" variant="default" icon={<Upload />} description={`Upload a PDF of up to ${maxDocumentMB} MB to this scheme.`}>
+        {canEdit && <FormDialog title="Upload document" variant="default" icon={<Upload />} description={`Upload a PDF, DOCX or XLSX of up to ${maxDocumentMB} MB to this scheme.`}>
           <DocumentForm url={`/api/schemes/${encodeURIComponent(schemeId)}/documents`} operation="upload" />
         </FormDialog>}
       </div>
@@ -72,8 +79,8 @@ export async function DocumentSection({ schemeId, canEdit, canDelete }: SectionP
         <h3 id="documents-OTHER" className="font-semibold">Other Documents</h3>
         <DocumentList schemeId={schemeId} canEdit={canEdit} canDelete={canDelete}
           documents={await getPrisma().document.findMany({
-            where: { schemeId, deletedAt: null, docType: { in: legacyTypes.map(({ docType }) => docType) } },
-            ...documentQuery,
+            where: { schemeId, ...scope, docType: { in: legacyTypes.map(({ docType }) => docType) } },
+            take: 25, ...documentQuery,
           })} />
       </section>}
     </section>
@@ -82,8 +89,8 @@ export async function DocumentSection({ schemeId, canEdit, canDelete }: SectionP
 
 export const documentQuery = {
   select: {
-    ...versionFields, id: true, title: true,
-    versions: { select: { ...versionFields, number: true }, orderBy: { number: "desc" } },
+    ...versionFields, id: true, title: true, feedback: true, reviewStatus: true, taskId: true, docType: true,
+    versions: { take: 50, select: { ...versionFields, number: true }, orderBy: { number: "desc" } },
   },
   orderBy: [{ createdAt: "desc" }, { id: "asc" }],
 } as const satisfies Prisma.DocumentFindManyArgs;
@@ -101,7 +108,18 @@ export function DocumentList({ schemeId, canEdit, canDelete, documents }: Sectio
           <li key={document.id} className="space-y-2 py-4">
             <VersionDetails title={document.title} version={latest} url={itemUrl} />
             <div className="flex flex-wrap items-center gap-x-3">
-              {canEdit && <FormDialog title="Replace PDF" icon={<Replace />} description={document.title} variant="ghost">
+              <StatusBadge status={document.reviewStatus}/>
+              {document.taskId && <span className="text-xs">Task attachment</span>}
+              {document.feedback && <p className="w-full text-sm wrap-anywhere">Review · {document.feedback}</p>}
+              {canDelete && document.reviewStatus === "SUBMITTED" && <FormDialog title="Review document" icon={<Eye />} description={document.title}>
+                <ManagementForm action={reviewDocument.bind(null, document.id, latest.number)} submit="Submit decision">
+                  <select className="portal-input" aria-label="Decision" name="status" required defaultValue="">
+                    <option value="" disabled>Choose decision</option><option value="APPROVED">Approve</option><option value="REJECTED">Reject</option>
+                  </select>
+                  <textarea className="portal-input w-full" name="feedback" maxLength={2000} placeholder="Feedback for uploader" aria-label="Feedback"/>
+                </ManagementForm>
+              </FormDialog>}
+              {canEdit && (canDelete || document.reviewStatus !== "APPROVED") && <FormDialog title="Replace file" icon={<Replace />} description={document.title} variant="ghost">
                 <DocumentForm url={itemUrl} operation="replace" />
               </FormDialog>}
               {canDelete && <FormDialog title="Delete document" icon={<Trash2 />} variant="destructive" description={document.title}>

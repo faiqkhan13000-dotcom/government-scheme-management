@@ -8,8 +8,20 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: sms_email_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d sms_email_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci?schema=public
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/sms_email_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,6 +31,11 @@ jobs:
       - run: npm ci
       - run: npm run db:validate
       - run: npm run db:generate
+      - run: npm run db:deploy
+      - run: npm test
+      - run: npm run test:email
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
       - run: npm run lint
       - run: npm run build
       - run: npm run typecheck

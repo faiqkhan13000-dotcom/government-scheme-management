@@ -45,7 +45,7 @@ export function getPrisma() {
 
   prisma = new PrismaClient({
     datasourceUrl: url.href,
-    log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],
+    log: process.env.NODE_ENV === "development" ? ["warn"] : [],
   });
 
   if (process.env.NODE_ENV !== "production") {

@@ -1,4 +1,5 @@
-import { LockKeyhole, Mail } from "lucide-react";
+import Link from "next/link";
+import { Mail } from "lucide-react";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { FormField } from "@/components/form-field";
 import { FieldError, ManagementForm } from "@/components/management-form";
@@ -10,7 +11,8 @@ import { PasswordInput } from "./password-input";
 
 export const dynamic = "force-dynamic";
 
-export default async function SignInPage() {
+export default async function SignInPage({ searchParams }: { searchParams: Promise<{ reset?: string }> }) {
+  const reset = (await searchParams).reset === "1";
   let user = null;
   try {
     user = await getCurrentUser();
@@ -36,8 +38,9 @@ export default async function SignInPage() {
         <section aria-labelledby="login-heading" className="mx-auto grid w-full max-w-[440px] content-center gap-7 px-6 py-8 sm:p-10">
           <header className="space-y-2">
             <h1 className="page-title" id="login-heading">Sign in</h1>
-            <p className="text-sm text-muted-foreground">Use your department account to continue.</p>
+            <p className="text-sm text-muted-foreground">Use your verified account to continue.</p>
           </header>
+          {reset && <p role="status" className="rounded-lg bg-accent p-3 text-sm">Password changed. Sign in with your new password.</p>}
           <ManagementForm action={signIn} submit="Sign in" login>
             <FormField label="Email address" required>
               <span className="relative block">
@@ -48,8 +51,13 @@ export default async function SignInPage() {
             <FieldError name="email" />
             <PasswordInput />
           </ManagementForm>
-          <p className="flex items-center gap-2 text-xs text-muted-foreground">
-            <LockKeyhole size={14} aria-hidden="true" /> Access is restricted to authorized users.
+          <nav aria-label="Account help" className="flex flex-wrap justify-between gap-3 text-sm font-medium text-primary">
+            <Link className="hover:underline" href="/account/forgot-password">Forgot password?</Link>
+            <Link className="hover:underline" href="/account/resend-verification">Resend verification</Link>
+          </nav>
+          <p className="border-t pt-5 text-center text-sm text-muted-foreground">
+            New to the portal?{" "}
+            <Link href="/account/signup" className="font-semibold text-primary underline underline-offset-4">Sign up</Link>
           </p>
         </section>
       </div>

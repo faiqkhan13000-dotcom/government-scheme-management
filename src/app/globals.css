@@ -76,7 +76,6 @@
   --sidebar-border: #ffffff24;
 }
 
-
 @layer base {
   *, ::before, ::after { border-color: var(--border); }
   body { @apply bg-background font-sans text-foreground antialiased; }
@@ -149,43 +148,21 @@
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
 
-
-.register-sort { display: none; }
-
-/* Keep the table and its compact card layout in sync with the register width. */
-.register { container-type: inline-size; }
-.scheme-table { @apply table-fixed text-[13px] tabular-nums; }
-.scheme-table th { @apply h-12 border-y bg-[#f6f8f9] text-xs font-semibold whitespace-normal text-[#4d5f67]; }
-.scheme-table :is(th, td) { @apply px-2.5 leading-snug whitespace-normal; }
-.scheme-table td { @apply py-4; overflow-wrap: anywhere; }
-.scheme-table tr { @apply relative; }
-.scheme-table tbody tr:hover, .scheme-table tbody tr:focus-within { @apply bg-[#f4faf7]; }
-@container (width >= 900px) {
-  .scheme-table :is(th, td):first-child { @apply w-[28%] pl-6; }
-  .scheme-table :is(th, td):nth-child(2) { @apply w-[16%] wrap-anywhere; }
-  .scheme-table :is(th, td):nth-child(3) { @apply w-[15%] text-right; }
-  .scheme-table :is(th, td):nth-child(n+4) { @apply text-center; }
-  .scheme-table :is(th, td):last-child { width: 34px; }
-}
-.scheme-table.with-delete td:last-child { padding-inline: 0; }
-.scheme-table.with-delete td:last-child button { position: relative; z-index: 1; pointer-events: auto; }
-.scheme-link { overflow-wrap: anywhere; }
-.scheme-link::after { content: ""; position: absolute; inset: 0; }
-.scheme-link:focus-visible::after { outline: 2px solid var(--ring); outline-offset: -2px; }
-@container (width >= 1120px) {
-  .scheme-table { font-size: 14px; }
-  .scheme-table th { font-size: 13px; }
-}
-@container (width < 900px) {
-  .register-sort { display: block; width: 100%; }
-  .scheme-table, .scheme-table tbody { display: block; }
-  .scheme-table thead { display: none; }
-  .scheme-table tr { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; padding: 18px; border-top: 1px solid var(--border); border-bottom: 0; }
-  .scheme-table tbody td { display: block; width: auto; text-align: left; padding: 0; }
-  .scheme-table tbody tr td:first-child { grid-column: 1 / -1; padding-right: 22px; font-size: 15px; }
-  .scheme-table td:last-child { position: absolute; right: 16px; top: 20px; pointer-events: none; }
-  .scheme-table.with-delete td:last-child { top: 12px; right: 8px; }
-  .scheme-table.with-delete tbody tr td:first-child { padding-right: 28px; }
-  .scheme-table td[data-label] { min-width: 0; overflow-wrap: anywhere; }
-  .scheme-table td[data-label]::before { display: block; content: attr(data-label); color: var(--muted-foreground); font-size: 12px; margin-bottom: 4px; }
+@layer components {
+  .portal-input { @apply min-w-0 rounded-lg border bg-white px-3 py-2.5 text-sm focus-visible:outline-2 focus-visible:outline-primary; }
+  .portal-button { @apply inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary/90 disabled:opacity-60; }
+  .portal-row { @apply flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4 text-sm wrap-anywhere last:border-b-0; }
+  .portal-row small { @apply text-xs text-muted-foreground; }
+  .portal-row h3 { @apply font-medium; }
+  .portal-table { @apply w-full text-left text-sm whitespace-nowrap; }
+  .portal-table th { @apply bg-muted px-4 py-3 text-xs font-semibold text-muted-foreground; }
+  .portal-table td { @apply border-t px-4 py-4; }
+  @media (max-width: 640px) {
+    .portal-table, .portal-table tbody { display: block; }
+    .portal-table thead { @apply sr-only; }
+    .portal-table tr { @apply grid grid-cols-2 gap-3 border-b p-4 last:border-b-0; }
+    .portal-table td { @apply min-w-0 border-0 p-0 text-sm whitespace-normal wrap-anywhere; }
+    .portal-table td:first-child, .portal-table td:last-child { @apply col-span-2; }
+    .portal-table td::before { content: attr(data-label); @apply mb-1 block text-xs font-medium text-muted-foreground; }
+  }
 }

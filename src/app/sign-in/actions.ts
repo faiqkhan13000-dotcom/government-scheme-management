@@ -1,6 +1,6 @@
 "use server";
 
-import bcrypt from "bcryptjs";
+import { verifyPassword } from "@/lib/password";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { DatabaseConfigError, getPrisma } from "@/lib/prisma";
@@ -8,7 +8,7 @@ import { clearSession, createSession } from "@/lib/session";
 
 const credentials = z.object({
   email: z.email().max(254),
-  password: z.string().min(1).refine((value) => Buffer.byteLength(value, "utf8") <= 72),
+  password: z.string().min(1).max(4096),
 });
 const rejected = "Sign-in failed. Check your credentials or try again later.";
 const unavailable = "Sign-in is temporarily unavailable. Please try again later or contact the administrator.";
@@ -24,17 +24,17 @@ export async function signIn(_state: string, form: FormData) {
 
   const startedAt = new Date();
   let prisma: ReturnType<typeof getPrisma>;
-  let user: { id: string; isActive: boolean; localLoginEnabled: boolean; passwordHash: string } | null;
+  let user: { role: string; id: string; isActive: boolean; localLoginEnabled: boolean; emailVerifiedAt: Date | null; passwordHash: string } | null;
   let allowed = false;
 
   try {
     prisma = getPrisma();
     user = await prisma.user.findUnique({
       where: { email: result.data.email },
-      select: { id: true, isActive: true, localLoginEnabled: true, passwordHash: true },
+      select: { id: true, role: true, isActive: true, localLoginEnabled: true, emailVerifiedAt: true, passwordHash: true },
     });
 
-    if (user?.isActive && user.localLoginEnabled) {
+    if (user?.isActive && user.localLoginEnabled && user.emailVerifiedAt) {
       const attempts = await prisma.$queryRaw<{ attempts: number }[]>`
         INSERT INTO "LoginAttempt" ("userId", "windowStarts", "attempts")
         VALUES (${user.id}, CURRENT_TIMESTAMP, 1)
@@ -58,8 +58,8 @@ export async function signIn(_state: string, form: FormData) {
     return unavailable;
   }
 
-  const enabled = Boolean(user?.isActive && user.localLoginEnabled);
-  const valid = await bcrypt.compare(result.data.password, enabled && allowed && user ? user.passwordHash : dummyHash);
+  const enabled = Boolean(user?.isActive && user.localLoginEnabled && user.emailVerifiedAt);
+  const valid = await verifyPassword(result.data.password, enabled && allowed && user ? user.passwordHash : dummyHash);
   if (!enabled || !allowed || !valid || !user) return rejected;
 
   try {
@@ -74,7 +74,7 @@ export async function signIn(_state: string, form: FormData) {
     return unavailable;
   }
 
-  redirect("/");
+  redirect(user.role === "ADMIN" ? "/admin" : "/dashboard");
 }
 
 export async function signOut() {

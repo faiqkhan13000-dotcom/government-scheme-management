@@ -13,6 +13,11 @@ export function displayLabel(value: string) {
 const statusColors: Record<string, string> = {
   IN_PROGRESS: "bg-blue-50 text-blue-800",
   COMPLETED: "bg-emerald-50 text-emerald-800",
+  APPROVED: "bg-emerald-50 text-emerald-800",
+  SUBMITTED: "bg-sky-50 text-sky-800",
+  UNDER_REVIEW: "bg-amber-50 text-amber-900",
+  OVERDUE: "bg-red-50 text-red-800",
+  REJECTED: "bg-red-50 text-red-800",
   RESOLVED: "bg-emerald-50 text-emerald-800",
   OK: "bg-emerald-50 text-emerald-800",
   DELAYED: "bg-red-50 text-red-800",
@@ -27,7 +32,7 @@ export function StatusBadge({ status }: { status: string }) {
   return (
     <Badge variant="secondary" className={cn("h-6 gap-1.5 px-2.5 text-xs", statusColors[label])}>
       <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
-      {label === "OK" ? label : displayLabel(label)}
+      {status === "ONGOING" ? "In Progress" : label === "OK" ? "OK" : displayLabel(label)}
     </Badge>
   );
 }

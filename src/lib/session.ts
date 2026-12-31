@@ -20,11 +20,11 @@ export const getCurrentUser = cache(async () => {
     select: {
       expiresAt: true,
       createdAt: true,
-      user: { select: { id: true, name: true, role: true, isActive: true, localLoginEnabled: true, updatedAt: true } },
+      user: { select: { id: true, name: true, role: true, isActive: true, localLoginEnabled: true, emailVerifiedAt: true, updatedAt: true } },
     },
   });
 
-  if (!session?.user.isActive || !session.user.localLoginEnabled || session.expiresAt <= new Date() || session.user.updatedAt > session.createdAt) {
+  if (!session?.user.isActive || !session.user.localLoginEnabled || !session.user.emailVerifiedAt || session.expiresAt <= new Date() || session.user.updatedAt > session.createdAt) {
     return null;
   }
 

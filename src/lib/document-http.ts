@@ -1,4 +1,4 @@
-import { maxDocumentBytes, documentSizeError } from "@/lib/document-categories";
+import { fileFormat, formats, maxDocumentBytes, documentSizeError } from "@/lib/document-categories";
 
 export class DocumentError extends Error {
   constructor(readonly status: number, message: string) {
@@ -35,8 +35,8 @@ function safeFilename(header: string | null) {
   } catch {
     throw new DocumentError(400, "The file name is invalid.");
   }
-  if (!/\.pdf$/i.test(filename) || filename.length <= 4 || Buffer.byteLength(filename) > 240 || /[/\\\p{Cc}\p{Cf}]/u.test(filename)) {
-    throw new DocumentError(400, "Use a PDF file with a valid name ending in .pdf.");
+  if (!fileFormat(filename) || filename.startsWith(".") || filename.length <= 4 || Buffer.byteLength(filename) > 240 || /[/\\\p{Cc}\p{Cf}]/u.test(filename)) {
+    throw new DocumentError(400, "Choose a valid PDF, DOCX or XLSX file.");
   }
   return filename;
 }
@@ -46,18 +46,19 @@ export function hasPdfSignature(bytes: Buffer) {
 }
 
 export function uploadedFilename(request: Request) {
-  if (request.headers.get("content-type")?.toLowerCase() !== "application/pdf") {
-    throw new DocumentError(415, "Only application/pdf uploads are accepted.");
-  }
-  return safeFilename(request.headers.get("x-document-filename"));
+  const type = request.headers.get("content-type")?.toLowerCase();
+  if (!Object.values(formats).includes(type ?? "")) throw new DocumentError(415, "Unsupported document type.");
+  const name = safeFilename(request.headers.get("x-document-filename"));
+  if (formats[fileFormat(name)!] !== type) throw new DocumentError(415, "File type and extension differ.");
+  return name;
 }
 
-export async function readPdfBytes(request: Request | Response) {
+export async function readDocumentBytes(request: Request | Response, extension = "pdf") {
   const declaredLength = request.headers.get("content-length");
   if (declaredLength && Number(declaredLength) > maxDocumentBytes) {
     throw new DocumentError(413, documentSizeError);
   }
-  if (!request.body) throw new DocumentError(400, "Select a PDF to upload.");
+  if (!request.body) throw new DocumentError(400, "Select a file to upload.");
 
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -81,7 +82,11 @@ export async function readPdfBytes(request: Request | Response) {
   }
 
   const bytes = Buffer.concat(chunks, size);
-  if (!hasPdfSignature(bytes)) {
+  if (extension !== "pdf") {
+    const { validateOffice } = await import("./office");
+    if (bytes.length < 22) throw new DocumentError(415, "Incomplete Office file.");
+    await validateOffice(bytes, extension);
+  } else if (!hasPdfSignature(bytes)) {
     throw new DocumentError(415, "The file does not have a valid PDF signature.");
   }
   return bytes;

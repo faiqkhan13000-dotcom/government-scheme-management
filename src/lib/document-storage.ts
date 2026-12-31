@@ -1,4 +1,4 @@
-import { DocumentError, readPdfBytes } from "@/lib/document-http";
+import { DocumentError, readDocumentBytes } from "@/lib/document-http";
 import { maxDocumentBytes, documentSizeError } from "@/lib/document-categories";
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
@@ -41,11 +41,11 @@ function storageConfig() {
   return { base: new URL("/storage/v1/object/", origin).href, bucket, secret };
 }
 
-function storageRequest(config: StorageConfig, key: string, method: string, bytes?: Buffer) {
+function storageRequest(config: StorageConfig, key: string, method: string, bytes?: Buffer, mime = "application/pdf") {
   const path = method === "GET" ? "authenticated/" : "";
   return fetch(config.base + path + config.bucket + "/" + key, {
     method,
-    headers: { apikey: config.secret, "Content-Type": "application/pdf" },
+    headers: { apikey: config.secret, "Content-Type": mime },
     body: bytes && new Uint8Array(bytes),
     cache: "no-store",
     redirect: "error",
@@ -65,11 +65,11 @@ async function requirePrivateBucket(config: StorageConfig) {
   return settings;
 }
 
-// Large PDFs travel directly to a temporary private object. Only validated
+// Large files travel directly to a temporary private object. Only validated
 // bytes are copied to a permanent key, which the browser cannot write to.
-export async function preparePdfUpload(userId: string, schemeId: string, size: number) {
+export async function prepareDocumentUpload(userId: string, schemeId: string, size: number) {
   if (size > maxDocumentBytes) throw new DocumentError(413, documentSizeError);
-  if (!Number.isSafeInteger(size) || size < 1) throw new DocumentError(400, "Invalid PDF size.");
+  if (!Number.isSafeInteger(size) || size < 1) throw new DocumentError(400, "Invalid file size.");
   const config = storageConfig();
   if (!config) return { direct: false };
 
@@ -86,7 +86,7 @@ export async function preparePdfUpload(userId: string, schemeId: string, size: n
     cache: "no-store",
     redirect: "error",
   });
-  if (!response.ok) throw new DocumentError(502, "Could not prepare the PDF upload.");
+  if (!response.ok) throw new DocumentError(502, "Could not prepare the Document upload.");
   const { token } = await response.json();
   if (typeof token !== "string" || !token) throw new Error("Missing signed upload token.");
   const url = new URL(config.base + "upload/sign/" + config.bucket + "/" + key);
@@ -99,32 +99,32 @@ function stagingKey(userId: string, schemeId: string, uploadId: string) {
   return `pending/${encodeURIComponent(userId)}/${encodeURIComponent(schemeId)}/${uploadId}.pdf`;
 }
 
-export async function readStagedPdf(userId: string, schemeId: string, uploadId: string) {
+export async function readStagedDocument(userId: string, schemeId: string, uploadId: string, extension: string) {
   const config = storageConfig();
   if (!config) throw new DocumentError(400, "Direct uploads require Supabase Storage.");
   const key = stagingKey(userId, schemeId, uploadId);
   const response = await storageRequest(config, key, "GET");
-  if (!response.ok) throw new DocumentError(400, "PDF upload missing or expired. Select the file again.");
+  if (!response.ok) throw new DocumentError(400, "Document upload missing or expired. Select the file again.");
   try {
-    return await readPdfBytes(response);
+    return await readDocumentBytes(response, extension);
   } finally {
     const removed = await storageRequest(config, key, "DELETE").catch(() => null);
     if (!removed?.ok) console.error("Temporary PDF cleanup failed.");
   }
 }
 
-export async function storePdf(bytes: Buffer) {
+export async function storeDocument(bytes: Buffer, extension: string, mime: string) {
   const config = storageConfig();
-  const key = `${randomUUID()}.pdf`;
+  const key = `${randomUUID()}.${extension}`;
   if (config) {
     await requirePrivateBucket(config);
-    const response = await storageRequest(config, key, "POST", bytes);
-    if (!response.ok) throw new Error("Private PDF upload failed.");
+    const response = await storageRequest(config, key, "POST", bytes, mime);
+    if (!response.ok) throw new Error("Private Document upload failed.");
     return {
       key,
       async discard() {
         const result = await storageRequest(config, key, "DELETE");
-        if (!result.ok) throw new Error("Private PDF cleanup failed.");
+        if (!result.ok) throw new Error("Private file cleanup failed.");
       },
     };
   }
@@ -145,7 +145,7 @@ export async function storePdf(bytes: Buffer) {
   return { key, discard: () => unlink(path) };
 }
 
-export async function openStoredPdf(key: string) {
+export async function openStoredDocument(key: string) {
   // Existing flat storage keys are also accepted. New uploads always use UUIDs.
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$/.test(key)) return null;
 
@@ -153,7 +153,7 @@ export async function openStoredPdf(key: string) {
   if (config) {
     const response = await storageRequest(config, key, "GET");
     if (response.status === 404) return null;
-    if (!response.ok) throw new Error("Private PDF download failed.");
+    if (!response.ok) throw new Error("Private Document download failed.");
     return new Uint8Array(await response.arrayBuffer());
   }
 

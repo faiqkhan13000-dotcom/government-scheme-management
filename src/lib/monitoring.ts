@@ -1,4 +1,4 @@
-import { SchemeStatus, TaskStatus } from "@prisma/client";
+import { PriorityLevel, SchemeStatus, TaskStatus } from "@prisma/client";
 import { z } from "zod";
 
 const date = z.union([z.literal(""), z.iso.date()]).transform(
@@ -20,7 +20,8 @@ export const schemeInput = z.object({
   approvedCost: z.string().trim().regex(/^\d{1,16}(\.\d{1,2})?$/),
   startDate: date,
   targetEndDate: date,
-  status: z.literal(SchemeStatus.ONGOING).default(SchemeStatus.ONGOING),
+  status: z.enum(SchemeStatus),
+  feedback: optionalText(2000).optional(),
   description: optionalText(5000),
 }).refine(
   ({ startDate, targetEndDate }) => !startDate || !targetEndDate || startDate <= targetEndDate,
@@ -31,9 +32,11 @@ export const taskInput = z.object({
   title: z.string().trim().min(1).max(255),
   description: optionalText(5000),
   status: z.enum(TaskStatus),
+  priority: z.enum(PriorityLevel).default("MEDIUM"),
+  feedback: optionalText(2000).optional(),
   dueDate: date,
   assigneeId: optionalText(100),
 });
 
 export const taskPageSize = 25;
-export const taskFilters = ["ALL", TaskStatus.OK, TaskStatus.PENDING] as const;
+export const taskFilters = ["ALL", ...Object.values(TaskStatus)] as const;

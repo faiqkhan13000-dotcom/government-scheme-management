@@ -13,12 +13,15 @@ datasource db {
 
 enum UserRole {
   ADMIN
-  EXECUTIVE
-  PROGRAM_MANAGER
-  DATA_ENTRY
+  USER
 }
 
 enum SchemeStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
   PLANNING
   ONGOING
   DELAYED
@@ -29,6 +32,8 @@ enum SchemeStatus {
 enum TaskStatus {
   OK
   PENDING
+  IN_PROGRESS
+  OVERDUE
 }
 
 enum MilestoneStatus {
@@ -137,11 +142,16 @@ model User {
   name         String
   email        String   @unique
   passwordHash String
-  role         UserRole @default(DATA_ENTRY)
+  role         UserRole @default(USER)
   wing         String?
   designation  String?
   isActive     Boolean  @default(true)
   localLoginEnabled Boolean @default(false)
+  emailVerifiedAt DateTime?
+  emailJobs EmailJob[]
+  ownedSchemes Scheme[]
+  notifications Notification[]
+  pendingRegistration Boolean @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -157,6 +167,8 @@ model User {
 
   @@index([role])
   @@index([isActive])
+  @@index([emailVerifiedAt, createdAt])
+  @@index([createdAt, id])
 }
 
 model AuthSession {
@@ -181,6 +193,11 @@ model LoginAttempt {
 
 model Scheme {
   id              String       @id @default(cuid())
+  ownerId String?
+  owner User? @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  feedback String?
+  submittedAt DateTime?
+  @@index([ownerId, isArchived])
   code            String       @unique
   title           String
   category        String
@@ -209,6 +226,7 @@ model Scheme {
   @@index([status])
   @@index([category])
   @@index([isArchived])
+  @@index([isArchived, updatedAt])
 }
 
 model SchemeMembership {
@@ -223,6 +241,9 @@ model SchemeMembership {
 }
 
 model Task {
+  priority PriorityLevel @default(MEDIUM)
+  feedback String?
+  documents Document[]
   id          String     @id @default(cuid())
   schemeId    String
   title       String
@@ -241,6 +262,7 @@ model Task {
 
   @@index([schemeId, status, dueDate])
   @@index([assigneeId])
+  @@index([assigneeId, status, dueDate])
 }
 
 model FinancialEntry {
@@ -354,7 +376,19 @@ model ProcurementItem {
   @@index([status])
 }
 
+enum ReviewStatus {
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
 model Document {
+  reviewStatus ReviewStatus @default(SUBMITTED)
+  feedback String?
+  taskId String?
+  task Task? @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  @@index([taskId])
+  @@index([uploadedById, deletedAt])
   id               String           @id @default(cuid())
   schemeId         String
   approvalId       String?
@@ -384,6 +418,7 @@ model Document {
   @@index([schemeId, deletedAt, createdAt])
   @@index([docType])
   @@index([extractionStatus])
+  @@index([deletedAt, createdAt, id])
 }
 
 model DocumentVersion {
@@ -417,4 +452,73 @@ model AuditLog {
   @@index([entityType, entityId])
   @@index([userId])
   @@index([createdAt])
+  @@index([userId, createdAt])
+}
+
+enum MailKind {
+  INVITE
+  WELCOME
+  VERIFY
+  RESEND
+  RESET
+  CHANGED
+  OTP
+  TASK
+  SCHEME
+  REVIEW
+}
+
+model EmailJob {
+  failedChecks Int @default(0)
+  challengeHash String?
+  notice String?
+  id          String @id
+  userId      String
+  user        User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind        MailKind
+  addressHash String
+  tokenHash   String? @unique
+  expiresAt   DateTime?
+  consumedAt  DateTime?
+  createdAt   DateTime @default(now())
+  nextAttempt DateTime? @default(now())
+  attempts    Int @default(0)
+  providerId  String? @unique
+  acceptedAt  DateTime?
+  failure     String?
+
+  @@index([userId, kind, createdAt])
+  @@index([nextAttempt])
+  @@index([expiresAt])
+  @@index([createdAt])
+  @@index([userId, kind, consumedAt, expiresAt])
+}
+
+model EmailEvent {
+  id String @id
+  providerId String
+  type String
+  occurredAt DateTime
+  receivedAt DateTime @default(now())
+
+  @@index([providerId, occurredAt])
+  @@index([receivedAt])
+}
+
+model EmailLimit {
+  key String @id
+  startsAt DateTime @default(now())
+  attempts Int @default(1)
+
+  @@index([startsAt])
+}
+
+model Notification {
+  id String @id @default(cuid())
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message String
+  createdAt DateTime @default(now())
+  readAt DateTime?
+  @@index([userId, createdAt])
 }

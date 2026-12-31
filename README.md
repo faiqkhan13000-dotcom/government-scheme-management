@@ -14,41 +14,28 @@ The dashboard shows active and archived development schemes, scheme details, and
 Use Node 22 and a dedicated production Supabase project. Copy `.env.production.example` to `.env.production` if missing. Keep this file private. Use a clean release shell because exported variables override the file.
 
 1. In Supabase **Connect**, copy the shared transaction pooler URI (6543) for `DATABASE_URL` and the session pooler URI (5432) for `DIRECT_URL`. Use the same project and percent-encode the database password. Include the query parameters shown in the template. Prisma runs through the backend. The migration enables row-level security for all application tables, so use the table owner for these connections.
-2. Create a **private** bucket named `scheme-documents` with PDF uploads enabled. Set `SUPABASE_URL` to the project URL and `SUPABASE_SECRET_KEY` to a server secret from Settings → API Keys. Existing local PDFs need to be copied to the private bucket with their original keys before switching storage.
+2. Create a **private** bucket named `scheme-documents` with PDF, DOCX and XLSX uploads enabled. Set `SUPABASE_URL` to the project URL and `SUPABASE_SECRET_KEY` to a server secret from Settings → API Keys. Existing local PDFs need to be copied to the private bucket with their original keys before switching storage.
 3. Run `npm run db:production:status`. Pending migrations are expected on a fresh project. Review existing data and migration history before applying changes. Run `npm run db:production:deploy`, then `npm run db:production:check`. These scripts use the session pooler for migrations and the transaction pooler for the read check. A new database requires provisioning an authorized administrator before sign-in. Keep demo seed data in development.
 4. In Vercel → Project → Settings → Environment Variables, set the four server variables above the release-only section of the template for **Production**. Keep `DIRECT_URL` on the release machine. Give previews their own test project. Deploy with the default Next.js build. Verify `/api/health` returns 200 and test a PDF upload and download after signing in.
 
-The upload limit is **20 MB (20,971,520 bytes)** per PDF. Set the private Supabase bucket's per-file cap to 20 MiB and allow at least that size in the project settings. Above 4 MiB the browser uploads to a temporary private key using a [signed upload URL](https://supabase.com/docs/reference/javascript/storage-from-createsigneduploadurl) to stay within the [Vercel request limit](https://vercel.com/docs/functions/limitations). The server checks the actual size and PDF signature before saving a version. Remove abandoned objects under `pending/` after the signed URLs expire (allow at least 24 hours). The private disk setup below applies to installations without Supabase Storage.
+The upload limit is **20 MB (20,971,520 bytes)** per document. Set the private Supabase bucket's per-file cap to 20 MiB and allow at least that size in the project settings. Above 4 MiB the browser uploads to a temporary private key using a [signed upload URL](https://supabase.com/docs/reference/javascript/storage-from-createsigneduploadurl) to stay within the [Vercel request limit](https://vercel.com/docs/functions/limitations). The server checks the actual size, format and file structure before saving a version. Remove abandoned objects under `pending/` after the signed URLs expire (allow at least 24 hours). The private disk setup below applies to installations without Supabase Storage.
 
-## Sign-in and permissions
+## Transactional email
 
-An operator must enable local sign-in on an existing active account after the scheme management migration. The command reads a new password through standard input and revokes previous sessions for that account. It does not create a user or change their role. For example, in zsh, with the sample administrator account in a development database:
+See [Resend setup, deployment and QA](docs/transactional-email.md). Department administrators can provision invited accounts using `npm run email:invite -- address "Full name"`. Sign-in includes password recovery and verification help. Run the email worker every minute.
 
-```zsh
-read -rs 'account_password?New administrator password: '
-printf '\n'
-printf '%s' "$account_password" | npm run account:enable -- admin@epd.gov.pk
-unset account_password
-```
+## Account access
 
-Use a unique password of at least 15 characters and at most 72 UTF-8 bytes. Existing password hashes remain intact until an operator enables that specific account. Production sign-in requires HTTPS.
+New users choose a password at signup, then enter the six-digit email code in the same tab. A verified registration opens the personal dashboard. The operator invitation workflow is retained for trusted, pre-provisioned accounts. See [Portal operations](docs/portal.md) for initial administrator setup, role migration, file storage, verification and release steps.
 
-| Role | Scheme access |
-|---|---|
-| `ADMIN` | View, create, edit, archive, and delete active schemes. Manage tasks and scheme assignments. |
-| `EXECUTIVE` | View all schemes and tasks. |
-| `PROGRAM_MANAGER` | View and edit assigned schemes and manage their tasks. |
-| `DATA_ENTRY` | View assigned schemes and tasks. |
-
-Apply the scheme status migration before releasing this version. It marks active schemes **In progress** (stored as `ONGOING`) and preserves archived records. Administrators can permanently delete an active scheme after reviewing the task count. This deletes the tasks and dependent database records in one transaction. PDF objects remain private under the existing retention policy. Use Archive to retain the scheme and its records.
-
-The **ALL** filter includes both task statuses. Marking a task **OK** records its completion time. Returning it to **PENDING** clears the current completion time and records the status change in the audit log. The existing activity records are visible separately while the department reviews their classification.
+| Role | Scope |
+| --- | --- |
+| ADMIN | User access, scheme review, assignments, tasks, document decisions and audit activity |
+| USER | Own submissions, assigned schemes, own tasks, uploads and notifications |
 
 ## Scheme documents
 
-Open a scheme and select **Documents**. Upload PDFs up to **20 MB** under **PC-1**, **RFB**, **Letters**, or **Contract Agreements**. Older files with other types remain visible under **Other Documents**. Anyone with read access to the scheme can preview and download files and prior versions. Administrators and assigned program managers can upload and replace PDFs on active schemes. Administrators can delete a document, which removes access to every version and records the action in the audit log. Deleted PDFs are retained in private storage pending a department retention policy.
-
-`DOCUMENT_STORAGE_DIR` defaults to `./storage/documents`. The application creates it on first upload. For deployments, configure a persistent directory owned by the app's service account with mode `0700`, outside all web-served directories. Multiple app instances must share the same private volume. Back up that volume along with PostgreSQL. If a trusted reverse proxy rewrites the incoming scheme or host, set `DOCUMENT_APP_ORIGIN` to the public origin such as `https://schemes.example.gov`. Allow enough request body capacity for a 20 MiB PDF.
+Use the Documents section of a scheme or the attachment button on an assigned task. PDF, DOCX and XLSX files up to 20 MiB are supported. Each file is private to its uploader and administrators within the applicable scheme scope. Replacing a file creates a new version for review. Approved versions are locked for users. Archive records with history.
 
 ## Checks and database commands
 

@@ -1,27 +1,29 @@
 "use client";
 
-import { Archive, ChevronDown, ChevronRight, ClipboardCheck, FileSignature, FileText, FolderOpen, LayoutDashboard, ListChecks, LogOut, Mail, Menu, PanelLeft, X, CalendarDays } from "lucide-react";
+import { Bell, Settings, Users, ChevronDown, ChevronRight, ClipboardCheck, FileSignature, FileText, FolderOpen, LayoutDashboard, LogOut, Mail, Menu, PanelLeft, X, CalendarDays } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { signOut } from "@/app/sign-in/actions";
-import { documentCategories, documentPath, isDocumentCategory } from "@/lib/document-categories";
+import { documentPath, isDocumentCategory } from "@/lib/document-categories";
 import { cn } from "@/lib/utils";
 
 const sections = {
-  tasks: { label: "Tasks", icon: ListChecks },
-  PC1: { label: documentCategories.PC1, icon: FileText },
-  RFB: { label: documentCategories.RFB, icon: ClipboardCheck },
-  LETTER: { label: documentCategories.LETTER, icon: Mail },
-  CONTRACT_AGREEMENT: { label: documentCategories.CONTRACT_AGREEMENT, icon: FileSignature },
+  PC1: { label: "PCI", icon: FileText },
+  RFB: { label: "RFB", icon: ClipboardCheck },
+  LETTER: { label: "Letter", icon: Mail },
+  CONTRACT_AGREEMENT: { label: "Agreement", icon: FileSignature },
 };
 
 export type Shortcut = keyof typeof sections;
-type Page = "dashboard" | "schemes" | "archive" | "new" | "scheme" | Shortcut;
+type Page = "files" | "people" | "profile" | "notifications" | "dashboard" | "schemes" | "new" | "scheme" | "tasks" | Shortcut;
 
 const navigation = {
+  files: { label: "All documents", icon: FileText, href: "/documents" },
+  people: { label: "User management", icon: Users, href: "/admin/users" },
+  profile: { label: "Profile settings", icon: Settings, href: "/profile" },
+  notifications: { label: "Notifications", icon: Bell, href: "/notifications" },
   dashboard: { label: "Dashboard", icon: LayoutDashboard, href: "/" },
   schemes: { label: "Schemes", icon: FolderOpen, href: "/?view=schemes" },
-  archive: { label: "Archived schemes", icon: Archive, href: "/?archived=1" },
   ...sections,
 };
 
@@ -42,17 +44,14 @@ export function PortalShell({ children, user, page, scheme, date }: {
   children: ReactNode;
   user: User;
   page: Page;
-  scheme?: { id: string; code: string; archived: boolean };
+  scheme?: { id: string; code: string };
   date: string;
 }) {
   const [collapsed, setCollapsed] = useState(false);
-  const [fragment, setFragment] = useState("");
   const drawer = useRef<HTMLDialogElement>(null);
   const profile = useRef<HTMLDetailsElement>(null);
 
   useEffect(() => {
-    const sync = () => setFragment(location.hash.slice(1));
-    sync();
     const dismiss = (event: Event) => {
       if (event instanceof KeyboardEvent && event.key !== "Escape") return;
       if (event instanceof MouseEvent && profile.current?.contains(event.target as Node)) return;
@@ -61,11 +60,9 @@ export function PortalShell({ children, user, page, scheme, date }: {
         if (event instanceof KeyboardEvent) profile.current.querySelector("summary")?.focus();
       }
     };
-    window.addEventListener("hashchange", sync);
     document.addEventListener("click", dismiss);
     document.addEventListener("keydown", dismiss);
     return () => {
-      window.removeEventListener("hashchange", sync);
       document.removeEventListener("click", dismiss);
       document.removeEventListener("keydown", dismiss);
     };
@@ -74,22 +71,21 @@ export function PortalShell({ children, user, page, scheme, date }: {
   const initials = user.name.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
   const role = user.role.toLowerCase().replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
   const inSchemes = page === "scheme" || page === "new";
-  const title = scheme?.code ?? (page === "new" || page === "scheme" ? "Add scheme" : navigation[page].label);
-  const current = page === "scheme" && fragment === "tasks" ? "tasks" : inSchemes ? "schemes" : page;
+  const title = page === "tasks" ? "Tasks" : page === "new" || page === "scheme" ? scheme?.code ?? "Add scheme" : navigation[page].label;
+  const current = inSchemes ? "schemes" : page;
 
   function sidebar(compact: boolean) {
     function item(key: keyof typeof navigation) {
       const entry = navigation[key];
+      const label = key === "files" && user.role === "USER" ? "My documents" : entry.label;
       const Icon = entry.icon;
-      const href = isDocumentCategory(key) ? documentPath(key, scheme?.id)
-        : key === "tasks" ? (scheme ? `/schemes/${scheme.id}#tasks` : "/?section=tasks")
-        : navigation[key].href;
+      const href = isDocumentCategory(key) ? documentPath(key, scheme?.id) : navigation[key].href;
       return (
-        <Link key={key} href={href} title={compact ? entry.label : undefined}
-          onClick={() => { drawer.current?.close(); setFragment(href.split("#")[1] ?? ""); }}
+        <Link key={key} href={href} title={compact ? label : undefined}
+          onClick={() => drawer.current?.close()}
           aria-current={current === key ? "page" : undefined}
           className={cn("nav-item", compact && "justify-center px-0")}>
-          <Icon aria-hidden="true" /><span className={compact ? "sr-only" : undefined}>{entry.label}</span>
+          <Icon aria-hidden="true" /><span className={compact ? "sr-only" : undefined}>{label}</span>
         </Link>
       );
     }
@@ -104,12 +100,13 @@ export function PortalShell({ children, user, page, scheme, date }: {
         <nav className="flex-1 overflow-y-auto px-3.5 py-7" aria-label="Main">
           <h2 className={compact ? "sr-only" : "nav-label"}>Main menu</h2>
           <div className="space-y-1">
-            {item("dashboard")}{item("schemes")}{item("tasks")}{item("archive")}
+            {item("dashboard")}{user.role === "ADMIN" && item("people")}{item("schemes")}{item("notifications")}{item("profile")}
           </div>
           <div className="mx-3 my-6 border-t border-white/15" />
-          <h2 className={compact ? "sr-only" : "nav-label"}>Documents</h2>
+          <h2 className={compact ? "sr-only" : "nav-label"}>Document Review</h2>
           <div className="space-y-1">
-            {Object.keys(documentCategories).map((key) => item(key as Shortcut))}
+            {item("files")}
+            {item("LETTER")}{item("RFB")}{item("CONTRACT_AGREEMENT")}{item("PC1")}
           </div>
         </nav>
         <form action={signOut} className="relative mx-3.5 border-t border-white/15 py-4">
@@ -138,7 +135,7 @@ export function PortalShell({ children, user, page, scheme, date }: {
             <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-sm">
               <Link className="shrink-0 text-muted-foreground hover:text-primary" href="/"><span className="hidden xl:inline">Scheme Management System</span><span className="xl:hidden">SMS</span></Link>
               <ChevronRight aria-hidden="true" size={15} className="shrink-0 text-muted-foreground" />
-              {inSchemes && <Link className="hidden shrink-0 text-muted-foreground hover:text-primary sm:contents" href={scheme?.archived ? "/?archived=1" : "/?view=schemes"}>Schemes <ChevronRight aria-hidden="true" size={15} /></Link>}
+              {inSchemes && <Link className="hidden shrink-0 text-muted-foreground hover:text-primary sm:contents" href="/?view=schemes">Schemes <ChevronRight aria-hidden="true" size={15} /></Link>}
               <span className="truncate font-medium" aria-current="page">{title}</span>
             </nav>
           </div>
